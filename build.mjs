@@ -1,0 +1,1 @@
+import {build} from 'esbuild'; const o={bundle:true,minify:true,format:'esm'}; await Promise.all([build({...o,entryPoints:['src/site.js'],outfile:'web/app.js'}),build({...o,entryPoints:['src/plan.js'],outfile:'web/plan.js'}),build({...o,entryPoints:['src/ahead.js'],outfile:'web/ahead.js'})]); console.log('built');

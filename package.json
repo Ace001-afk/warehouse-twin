@@ -1,0 +1,1 @@
+{"name":"warehouse-twin","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"@fontsource-variable/inter-tight":"^5.3.1","@fontsource-variable/sora":"^5.3.1","esbuild":"^0.24.0","gsap":"^3.15.1","three":"^0.170.0"}}

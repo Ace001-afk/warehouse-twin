@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.claude/
+assets_src/
+build/
+demo/
+__pycache__/
+*.pyc
+*.blend1
