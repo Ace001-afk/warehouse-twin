@@ -1,26 +1,41 @@
-// People, fallen boxes, closed aisles and warning lights: draws what src/incidents.js reports.
+// People, fallen boxes, closed aisles and warning lights: draws what src/incidents.js and src/staff.js report.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AISLES, RACK_X, RACK_END } from './sim.js';
 import { WORK } from './incidents.js';
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
-export function makePeople(scene, look, sim, blob) {
-  const M = (c, r = .8) => look.live(new THREE.MeshStandardMaterial({ color: c, roughness: r })), vest = [M(0xf26a12), M(0xc9dc1c)], navy = M(0x1c2636), boot = M(0x17181a), skin = [M(0xb98062), M(0x7d5238)], hat = [M(0xf4f4f0, .35), M(0xf2b90f, .35)], band = M(0xe4e8ea, .3), glove = M(0x34383c);
-  return sim.crew.map((c, k) => {
-    const g = new THREE.Group(), body = new THREE.Group(), add = (to, geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); to.add(o); return o; }, limb = (to, x, y, z = 0) => { const q = new THREE.Group(); q.position.set(x, y, z); to.add(q); return q; };
-    body.position.y = .9; g.add(body); add(body, new RoundedBoxGeometry(.33, .2, .21, 4, .07), navy, 0, .03); add(body, new RoundedBoxGeometry(.41, .52, .25, 5, .09), vest[k], 0, .33); for (const y of [.2, .36]) add(body, new RoundedBoxGeometry(.418, .045, .258, 4, .02), band, 0, y); for (const s of [-1, 1]) add(body, new THREE.BoxGeometry(.045, .26, .262), band, s * .11, .46);
-    add(body, new THREE.CylinderGeometry(.055, .065, .1, 14), skin[k], 0, .62); const head = limb(body, 0, .66); add(head, new THREE.SphereGeometry(.105, 22, 16), skin[k], 0, .1, .005).scale.set(.88, 1.12, 1); add(head, new THREE.SphereGeometry(.128, 24, 12, 0, 7, 0, 1.5), hat[k], 0, .135, 0).scale.set(.95, .95, 1.08); add(head, new THREE.CylinderGeometry(.135, .14, .014, 24), hat[k], 0, .142, .02).scale.set(.95, 1, 1.15);
-    const arms = [-1, 1].map(s => { const a = limb(body, s * .245, .54), f = limb(a, 0, -.27); add(a, new THREE.CapsuleGeometry(.052, .2, 5, 12), navy, 0, -.12); add(f, new THREE.CapsuleGeometry(.043, .18, 5, 12), navy, 0, -.11); add(f, new THREE.SphereGeometry(.05, 12, 10), glove, 0, -.25); return { a, f, s }; });
-    const legs = [-1, 1].map(s => { const a = limb(g, s * .095, .9), f = limb(a, 0, -.42); add(a, new THREE.CapsuleGeometry(.078, .3, 5, 12), navy, 0, -.2); add(f, new THREE.CapsuleGeometry(.062, .28, 5, 12), navy, 0, -.18); add(f, new RoundedBoxGeometry(.105, .09, .27, 3, .035), boot, 0, -.435, .05); return { a, f, s }; });
-    g.add(blob(.5, .5)); scene.add(g); let w = 0, b = 0;
-    return { g, step(dt, now) {
-      const c = sim.crew[k], go = c.walking ? 1 : 0, at = c.state === 'working' ? 1 : 0; w += (go - w) * (1 - Math.exp(-dt * 9)); b += (at - b) * (1 - Math.exp(-dt * 5)); const q = c.dist * 3.3, s = Math.sin(q) * w, t = now / 1000, low = b * (.5 + .5 * Math.sin(t * 1.5 + k)); g.position.set(c.x, 0, c.z); g.rotation.y = c.h;
-      for (const l of legs) { l.a.rotation.x = -s * l.s * .55 - b * .5 * low; l.f.rotation.x = Math.max(0, Math.sin(q * 1 + (l.s > 0 ? 2.2 : 5.34))) * .8 * w + b * 1.0 * low; }
-      body.position.y = .9 + Math.abs(Math.cos(q)) * .025 * w - .09 * low * b; for (const l of legs) l.a.position.y = body.position.y; body.rotation.x = .05 * w + b * (.25 + .55 * low); head.rotation.x = -body.rotation.x * .4; head.rotation.y = (1 - w) * (1 - b) * Math.sin(t * .5 + k * 2) * .5;
-      for (const a of arms) { a.a.rotation.x = s * a.s * .5 - b * (.7 + .5 * Math.sin(t * 3.1 + a.s)); a.a.rotation.z = a.s * .07; a.f.rotation.x = -.25 - .25 * w - b * (.5 + .3 * Math.sin(t * 4.3 + a.s)); }
-    } };
+// Everyone is drawn together: one instanced mesh per body part, so twenty people cost about as much as one.
+export function makePeople(scene, look, sim, blobMat, lite) {
+  const N = sim.people.length, col = new THREE.Color(), rb = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, lite ? 1 : 3, r), cap = (r, l) => new THREE.CapsuleGeometry(r, l, lite ? 3 : 4, lite ? 8 : 12);
+  const at = (g, c, x = 0, y = 0, z = 0, k) => { g = g.index ? g.toNonIndexed() : g; if (k) g.scale(...k); g.translate(x, y, z); col.set(c); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  const mat = (r, tint) => look.live(new THREE.MeshStandardMaterial({ roughness: r, vertexColors: !tint })), cloth = mat(.8), shiny = mat(.3), dyed = mat(.8, true), shell = mat(.35, true), NAVY = 0x1c2636, BOOT = 0x17181a, BAND = 0xe4e8ea, GLOVE = 0x34383c, X = 0xffffff, parts = [];
+  // node: which joint the part hangs from. tint: a colour per person.
+  const part = (node, m, L, tint) => { const mesh = new THREE.InstancedMesh(mergeGeometries(L), m, N); mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (tint) for (let i = 0; i < N; i++) mesh.setColorAt(i, col.set(tint(i))); scene.add(mesh); parts.push({ mesh, node }); return mesh; };
+  // Those who fix incidents wear orange or yellow with their own hats, the supervisor a white hat, everyone else yellow.
+  const role = i => sim.people[i].role, vest = i => !role(i) ? [0xf26a12, 0xc9dc1c][i] : role(i) === 'lead' ? 0xf26a12 : 0xc9dc1c, SKIN = [0xb98062, 0x7d5238, 0xd9a583, 0x5c3b28, 0xc6926c, 0x9a6a49], skin = i => SKIN[(i * 7 + (i > 5 ? i >> 2 : 0)) % 6], hat = i => !role(i) ? [0xf4f4f0, 0xf2b90f][i] : role(i) === 'lead' ? 0xf4f4f0 : role(i) === 'load' || role(i) === 'unload' ? 0xf2b90f : 0x2f6fc4;
+  part('body', cloth, [at(rb(.33, .2, .21, .07), NAVY, 0, .03)]); part('body', shiny, [...[.2, .36].map(y => at(rb(.418, .045, .258, .02), BAND, 0, y)), ...[-1, 1].map(s => at(new THREE.BoxGeometry(.045, .26, .262), BAND, s * .11, .46))]);
+  part('body', dyed, [at(rb(.41, .52, .25, .09), X, 0, .33)], vest); part('body', dyed, [at(new THREE.CylinderGeometry(.055, .065, .1, 12), X, 0, .62)], skin); part('head', dyed, [at(new THREE.SphereGeometry(.105, lite ? 14 : 20, lite ? 10 : 14), X, 0, .1, .005, [.88, 1.12, 1])], skin);
+  part('head', shell, [at(new THREE.SphereGeometry(.128, lite ? 14 : 22, lite ? 7 : 10, 0, 7, 0, 1.5), X, 0, .135, 0, [.95, .95, 1.08]), at(new THREE.CylinderGeometry(.135, .14, .014, lite ? 14 : 22), X, 0, .142, .02, [.95, 1, 1.15])], hat);
+  for (const k of [0, 1]) { part('arm' + k, cloth, [at(cap(.052, .2), NAVY, 0, -.12)]); part('hand' + k, cloth, [at(cap(.043, .18), NAVY, 0, -.11), at(new THREE.SphereGeometry(.05, 10, 8), GLOVE, 0, -.25)]); part('leg' + k, cloth, [at(cap(.078, .3), NAVY, 0, -.2)]); part('foot' + k, cloth, [at(cap(.062, .28), NAVY, 0, -.18), at(rb(.105, .09, .27, .035), BOOT, 0, -.435, .05)]); }
+  part('tablet', cloth, [at(rb(.2, .014, .27, .006), 0x1b1e22), at(new THREE.BoxGeometry(.17, .004, .23), 0x7fb6d8, 0, .008)]); const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(.8, .8).rotateX(-Math.PI / 2), blobMat, N); shade.frustumCulled = false; scene.add(shade); parts.push({ mesh: shade, node: 'floor' });
+  const P = sim.people.map((_, k) => {
+    const joint = (to, x = 0, y = 0, z = 0) => { const q = new THREE.Group(); q.position.set(x, y, z); to?.add(q); return q; }, root = joint(), body = joint(root, 0, .9), head = joint(body, 0, .66), J = { root, body, head, floor: joint(root, 0, .006), tablet: joint(body, 0, .33, .36) }; J.tablet.rotation.x = .6;
+    for (const i of [0, 1]) { const s = i ? 1 : -1; J['arm' + i] = joint(body, s * .245, .54); J['hand' + i] = joint(J['arm' + i], 0, -.27); J['leg' + i] = joint(root, s * .095, .9); J['foot' + i] = joint(J['leg' + i], 0, -.42); } return { J, w: 0, b: 0, l: 0, d: 0 };
   });
+  const near = (o, k, to, f) => { o[k] += (to - o[k]) * f; };
+  return { step(dt, now) {
+    const L = sim.people, t = now / 1000; P.forEach((o, k) => {
+      const c = L[k], J = o.J, slow = 1 - Math.exp(-dt * 7); near(o, 'w', c.walking ? 1 : 0, 1 - Math.exp(-dt * 9)); near(o, 'b', c.state === 'working' ? 1 : 0, 1 - Math.exp(-dt * 5)); near(o, 'l', c.pose === 'lift' || c.pose === 'desk' ? 1 : 0, slow); near(o, 'd', c.pose === 'note' ? 1 : 0, slow);
+      // w: walking. b: bent over a repair. l: handling something at belt height. d: writing on a tablet.
+      const { w, b, l, d } = o, q = c.dist * 3.3, s = Math.sin(q) * w, low = b * (.5 + .5 * Math.sin(t * 1.5 + k)), desk = c.pose === 'desk' ? 1 : 0; { const [x, z] = sim.aside(c); J.root.position.set(c.x + x, 0, c.z + z); } J.root.rotation.y = c.h;
+      J.body.position.y = .9 + Math.abs(Math.cos(q)) * .025 * w - .09 * low * b; J.body.rotation.x = .05 * w + b * (.25 + .55 * low) + l * (desk ? .08 : .16 + .07 * Math.sin(t * 5 + k)); J.head.rotation.x = -J.body.rotation.x * .4 + d * .38 + l * .28; J.head.rotation.y = (1 - w) * (1 - b) * (1 - l) * (1 - d) * Math.sin(t * .5 + k * 2) * .5;
+      for (const i of [0, 1]) { const e = i ? 1 : -1, arm = J['arm' + i], hand = J['hand' + i], leg = J['leg' + i], foot = J['foot' + i], own = 1 - Math.max(l, d); leg.position.y = J.body.position.y; leg.rotation.x = -s * e * .55 - b * .5 * low; foot.rotation.x = Math.max(0, Math.sin(q + (i ? 2.2 : 5.34))) * .8 * w + b * low;
+        arm.rotation.x = own * (s * e * .5 - b * (.7 + .5 * Math.sin(t * 3.1 + e))) - l * (desk ? .55 + .05 * Math.sin(t * 6 + e * 2) : .85 + .22 * Math.sin(t * 5 + k)) - d * .5; arm.rotation.z = e * (.07 - .12 * d); hand.rotation.x = own * (-.25 - .25 * w - b * (.5 + .3 * Math.sin(t * 4.3 + e))) - l * (desk ? .95 + .08 * Math.sin(t * 7 + e * 2) : .55) - d * (1.05 + (i ? .1 * Math.sin(t * 4) : 0)); }
+      J.tablet.scale.setScalar(c.role === 'lead' || c.role === 'stock' ? Math.max(.001, d) : .001); J.root.updateMatrixWorld(true); for (const p of parts) p.mesh.setMatrixAt(k, J[p.node].matrixWorld);
+    }); for (const p of parts) p.mesh.instanceMatrix.needsUpdate = true;
+  } };
 }
 
 export function makeHazards(scene, look, sim) {

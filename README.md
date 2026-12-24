@@ -5,6 +5,7 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Follow parcels, robots, forklifts, drones and trucks
 - Ask questions in plain words, rewind the shift, compare two plans
 - Live incidents: fallen boxes, a broken-down vehicle or a jammed belt. Traffic goes another way and a worker puts it right
+- Eighteen staff load trucks, unload, pick and check labels in step with the real parcels, and two more fix incidents
 - An autopilot that tests each response in simulated futures, asks first or acts alone, and checks its own results
 - Floor heatmaps, predictions with tested fixes, energy and service, and a shift report as PDF
 

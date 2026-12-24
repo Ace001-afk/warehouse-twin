@@ -5,12 +5,12 @@ export const AHEAD = 250, STEP = 1 / 20;
 // Belts, trucks and parcels are simulated in full. Vehicles only matter here through the pallets they bring to the pick belt, so they keep their recent pace.
 function copy(s) {
   const c = Object.assign(Object.create(Sim.prototype), structuredClone({ ...s, slots: [], fleet: s.fleet.map(({ i, id, kind, task }) => ({ i, id, kind, task })), ground: [], heat: null, results: [], buckets: [], tens: [], left: [], done: [], log: [] })), pace = s.t > 200 ? s.made.picks / s.t : .08; let due = 0; c.nextWrong = c.nextInc = Infinity;
-  c.meter = () => {}; c.stepFleet = dt => { due += dt * pace; if (due >= 1) { due--; c.pickQueue = Math.min(8, c.pickQueue + 2); } }; return c;
+  c.meter = c.stepStaff = () => {}; c.stepFleet = dt => { due += dt * pace; if (due >= 1) { due--; c.pickQueue = Math.min(8, c.pickQueue + 2); } }; return c;
 }
 // With every vehicle and pallet, for what happens in the aisles. Slower, so only used when something is blocked.
 function whole(s) {
   const path = s.ground.map(v => v.path); s.ground.forEach(v => { v.path = null; }); let c; try { c = Object.assign(Object.create(Sim.prototype), structuredClone({ ...s, heat: null, results: [], buckets: [], tens: [], left: [], done: [], log: [] })); } finally { s.ground.forEach((v, i) => { v.path = path[i]; }); }
-  c.ground.forEach((v, i) => { v.path = path[i]; }); c.nextWrong = c.nextInc = Infinity; c.meter = () => {}; return c;
+  c.ground.forEach((v, i) => { v.path = path[i]; }); c.nextWrong = c.nextInc = Infinity; c.meter = c.stepStaff = () => {}; return c;
 }
 // How long each open incident lasts and what it costs, if these actions are taken now. Without help, staff notice after a while.
 function outcome(from, acts, aisles) {
