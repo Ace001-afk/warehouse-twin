@@ -46,7 +46,8 @@ export const ahead = (v, act) => { for (let i = v.k; v.path && i < v.path.length
 // Is vehicle v at pose p, with its safety distance, too close to vehicle o at pose q?
 const near = (v, p, o, q) => { const D = DIM[v.kind], E = DIM[o.kind]; return overlap(p, D.f + (p.rev ? SIDE : GAP), D.r + (p.rev ? GAP : SIDE), D.w + SIDE, q, E.f + .06, E.r + .06, E.w + .05); };
 
-function free(v, i, j, all) {
+function free(v, i, j, all, stops) {
+  const D = DIM[v.kind]; for (const o of stops) if (!o.pass?.includes(v.i)) for (let n = i; n <= j; n++) { const p = v.path[n]; if (overlap(p, D.f + (p.rev ? SIDE : GAP), D.r + (p.rev ? GAP : SIDE), D.w + SIDE, o, o.f, o.r, o.w)) { v.by = o; return false; } } // people, and things lying on the floor
   const P = v.path; let first = null; for (const o of all) if (o.want && (!first || o.idle > first.idle)) first = o;
   for (const o of all) {
     if (o === v || !o.path) continue; const Q = o.path; if (Math.hypot(o.x - v.x, o.z - v.z) > 26) continue;
@@ -69,9 +70,9 @@ export function steering(v, dt) {
 }
 
 // Advance one vehicle. Returns the action to start when it reaches one.
-export function advance(v, dt, all) {
+export function advance(v, dt, all, stops = []) {
   const P = v.path, last = P.length - 1, need = v.s + v.u * v.u / (2 * ACC) + .7;
-  while (v.b < last && P[v.b].s < need) { if (/charge|drop|back|stage/.test(P[v.b].act) && v.k < v.b) break; /* leave the way out to others until the job is done; beside a rack it must stay reserved */ let e = v.b + 1; while (e < last && P[e].hold) e++; if (!free(v, v.b + 1, e, all)) { if (v.idle > 8 && P[v.b + 1].hold) v.want = [v.b + 1, e]; break; } v.b = e; v.want = null; }
+  while (!v.down && v.b < last && P[v.b].s < need) { if (/charge|drop|back|stage/.test(P[v.b].act) && v.k < v.b) break; /* leave the way out to others until the job is done; beside a rack it must stay reserved */ let e = v.b + 1; while (e < last && P[e].hold) e++; if (!free(v, v.b + 1, e, all, stops)) { if (v.by.down || !v.by.path) v.want = null; else if (v.idle > 8 && P[v.b + 1].hold) v.want = [v.b + 1, e]; break; } v.b = e; v.want = null; }
   const room = P[v.b].s - v.s, cap = Math.min(P[v.k].cap, Math.sqrt(2 * ACC * Math.max(0, room))); v.u = Math.min(cap, v.u + ACC * dt); if (room < .004) v.u = 0; v.idle = v.u > .02 ? 0 : v.idle + dt;
   if (!steering(v, dt)) { v.u = v.v = 0; v.turning = false; return null; } // stand still until the wheels point the right way
   let s = room < .004 ? P[v.b].s : Math.min(v.s + Math.max(v.u, .1) * dt, P[v.b].s), hit = null;

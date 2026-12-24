@@ -4,8 +4,18 @@ import { Sim, CAP } from './sim.js';
 export const AHEAD = 250, STEP = 1 / 20;
 // Belts, trucks and parcels are simulated in full. Vehicles only matter here through the pallets they bring to the pick belt, so they keep their recent pace.
 function copy(s) {
-  const c = Object.assign(Object.create(Sim.prototype), structuredClone({ ...s, slots: [], fleet: [], ground: [], heat: null, results: [], buckets: [], tens: [], left: [], done: [], log: [] })), pace = s.t > 200 ? s.made.picks / s.t : .08; let due = 0; c.nextWrong = Infinity;
+  const c = Object.assign(Object.create(Sim.prototype), structuredClone({ ...s, slots: [], fleet: s.fleet.map(({ i, id, kind, task }) => ({ i, id, kind, task })), ground: [], heat: null, results: [], buckets: [], tens: [], left: [], done: [], log: [] })), pace = s.t > 200 ? s.made.picks / s.t : .08; let due = 0; c.nextWrong = c.nextInc = Infinity;
   c.meter = () => {}; c.stepFleet = dt => { due += dt * pace; if (due >= 1) { due--; c.pickQueue = Math.min(8, c.pickQueue + 2); } }; return c;
+}
+// With every vehicle and pallet, for what happens in the aisles. Slower, so only used when something is blocked.
+function whole(s) {
+  const path = s.ground.map(v => v.path); s.ground.forEach(v => { v.path = null; }); let c; try { c = Object.assign(Object.create(Sim.prototype), structuredClone({ ...s, heat: null, results: [], buckets: [], tens: [], left: [], done: [], log: [] })); } finally { s.ground.forEach((v, i) => { v.path = path[i]; }); }
+  c.ground.forEach((v, i) => { v.path = path[i]; }); c.nextWrong = c.nextInc = Infinity; c.meter = () => {}; return c;
+}
+// How long each open incident lasts and what it costs, if these actions are taken now. Without help, staff notice after a while.
+function outcome(from, acts, aisles) {
+  const s = aisles ? whole(from) : copy(from), lost = q => q.reduce((a, x) => a + x.lost, 0), was = lost(from.incidents), known = new Set(from.incidents.map(q => q.n)); for (const [f, ...a] of acts) s[f](...a); const end = from.t + AHEAD; while (s.t < end && s.incidents.some(q => known.has(q.n))) s.step(STEP);
+  const all = [...s.solved.filter(q => known.has(q.n)), ...s.incidents.filter(q => known.has(q.n))]; return { ends: Object.fromEntries(all.map(q => [q.n, ((q.end ?? end) - from.t) / 10])), lost: (lost(all) - was) / 10 };
 }
 const mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 
@@ -26,16 +36,19 @@ const run = (s, n, acts) => { const R = []; for (let k = 0; k < n; k++) R.push(f
 
 export function look(s, n = 3, tell = () => {}) {
   const base = run(s, n, []), out = [], tried = [], yard = []; tell(.3);
-  if (s.jam) tried.push({ kind: 'jam', acts: [['setJam', false]] });
+  const stuck = s.incidents.filter(q => !q.asked), belt = s.incidents.find(q => q.kind === 'belt'); // who should be helped first: each one is tried first, the others right after
+  if (stuck.length) { const aisles = stuck.some(q => q.aisle >= 0), O = outcome(s, [], aisles), L = stuck.map(q => { const acts = [q, ...stuck.filter(o => o !== q)].map(o => ['send', o.n]), F = outcome(s, acts, aisles), late = belt && !belt.asked ? run(s, n, acts).late : base.late, c = { kind: 'inc', n: q.n, inc: q.kind, before: O.ends[q.n], after: F.ends[q.n], lost: [O.lost, F.lost], late: [base.late, late], acts: [['send', q.n]] }; c.gain = base.late - late + (O.lost - F.lost) * .5 + (c.before - c.after) * .1; c.works = c.after < c.before - .1; if (!c.works) c.acts = null; return c; }); L.sort((a, b) => b.gain - a.gain); out.push(...L); }
+  if (s.jam && !belt) tried.push({ kind: 'jam', acts: [['setJam', false]] });
   else s.trucks.forEach((t, i) => {
     const Q = base.R.map(r => r.trucks[i]).filter(q => q.on && q.left !== null); if (t.state !== 'docked' || t.held || !Q.length) return; const hit = Q.filter(q => q.miss.length), left = mean(Q.map(q => q.left)), plan = Q[0].plan;
     const full = hit.filter(q => q.full).length > hit.length / 2;
     if (hit.length > n / 2 && full) tried.push({ kind: 'full', dock: i, at: left, miss: mean(hit.map(q => q.miss.length)), sure: hit.length / n, acts: [['dispatch', i]] });
     else if (hit.length > n / 2) { const wait = Math.ceil((mean(hit.map(q => q.need)) + 3) / 10) * 10; if (wait <= 120) tried.push({ kind: 'dock', dock: i, at: Math.min(plan, left), min: wait / 10, miss: mean(hit.map(q => q.miss.length)), sure: hit.length / n, acts: [['extend', i, Math.max(10, Math.round((left - plan) / 10) * 10 + wait)]] }); }
-    else if (left - plan > 25 && !s.jam) { const d = Math.round((left - plan) / 10) * 10, before = s.trucks.map((q, j) => ({ j, L: mean(base.R.map(r => r.trucks[j].left ?? 1e9)) })).filter(q => q.j !== i && q.L < left && s.trucks[q.j].state === 'docked').sort((a, b) => b.L - a.L)[0]; yard.push({ kind: 'yard', dock: i, at: plan, plan, min: d / 10, sure: 1, before: (left - plan) / 10, tries: [...(t.cutoff > d ? [[['extend', i, -d]]] : []), ...(before && s.trucks[before.j].cutoff > d ? [[['extend', before.j, -d]]] : [])] }); }
+    else if (left - plan > 25) { const d = Math.round((left - plan) / 10) * 10, before = s.trucks.map((q, j) => ({ j, L: mean(base.R.map(r => r.trucks[j].left ?? 1e9)) })).filter(q => q.j !== i && q.L < left && s.trucks[q.j].state === 'docked').sort((a, b) => b.L - a.L)[0]; yard.push({ kind: 'yard', dock: i, at: plan, plan, min: d / 10, sure: 1, before: (left - plan) / 10, tries: [...(t.cutoff > d ? [[['extend', i, -d]]] : []), ...(before && s.trucks[before.j].cutoff > d ? [[['extend', before.j, -d]]] : [])] }); }
   });
   tried.sort((a, b) => (b.miss ?? 99) - (a.miss ?? 99)); tried.length = Math.min(tried.length, 3);
   if (!s.jam && (base.late >= 5 || base.full >= 4) && s.plans.belt < 1.25) tried.push({ kind: 'belt', acts: [['setBelt', 1.25]] });
+  if (s.plans.belt > 1 && !s.jam && base.late < 3 && base.full < 1) { const f = run(s, n, [['setBelt', 1]]); if (f.late <= base.late + .5 && f.full <= base.full + .3) out.push({ kind: 'slow', by: 'late', before: base.late, after: f.late, works: true, acts: [['setBelt', 1]] }); }
   if (s.lines.qa.filter(p => !p.fixed).length >= 3) tried.push({ kind: 'label', count: s.lines.qa.length, acts: [['relabel']] });
   tried.forEach((c, i) => {
     const f = run(s, n, c.acts), here = c.dock !== undefined ? [base.dock(c.dock), f.dock(c.dock)] : c.kind === 'belt' && base.full >= 4 ? [base.full, f.full] : [base.late, f.late]; tell(.3 + .7 * (i + 1) / tried.length);
@@ -43,7 +56,7 @@ export function look(s, n = 3, tell = () => {}) {
     out.push({ ...c, by: c.kind === 'belt' && base.full >= 4 ? 'full' : 'late', before: here[0], after: here[1], works: good, acts: good ? c.acts : null });
   });
   for (const y of yard.slice(0, 2)) { for (const acts of y.tries) { const f = run(s, n, acts), after = mean(f.R.map(r => ((r.trucks[y.dock].left ?? s.t + AHEAD) - y.plan) / 10)), others = Math.max(...s.trucks.map((_, j) => j === y.dock || base.R[0].trucks[j].left === null ? 0 : mean(f.R.map((r, k) => Math.max(0, (r.trucks[j].left ?? 0) - Math.max(r.trucks[j].plan, base.R[k].trucks[j].left ?? 0)))))); if (after < 1 && others < 20 && f.late <= base.late + .7) { Object.assign(y, { after: Math.max(0, after), acts, works: true }); break; } } delete y.tries; out.push(y); }
-  const rank = { jam: 0, dock: 1, full: 2, belt: 3, label: 4, yard: 5 }; out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.at - b.at);
+  const rank = { inc: -1, slow: 6, jam: 0, dock: 1, full: 2, belt: 3, label: 4, yard: 5 }; out.sort((a, b) => rank[a.kind] - rank[b.kind] || (a.at ?? 0) - (b.at ?? 0));
   return { t: s.t, until: s.t + AHEAD, late: base.late, full: base.full, runs: n, list: out };
 }
 

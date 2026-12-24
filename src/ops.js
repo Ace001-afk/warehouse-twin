@@ -1,5 +1,6 @@
 // Floor heatmaps, predictions with tested fixes, and energy and maintenance.
 import * as THREE from 'three';
+import { makePilot } from './pilot.js';
 import { DOCKS, AISLES, FACES, GRID, RACK_END, RACK_X, DISPLAY, KWH } from './sim.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 const n0 = v => Math.round(v).toLocaleString('en'), plural = (n, w) => `${n0(n)} ${w}${Math.round(n) === 1 ? '' : 's'}`;
@@ -45,29 +46,40 @@ export function makeOps(A) {
   const worker = new Worker('ahead.js', { type: 'module' }); worker.onerror = e => { console.error(e.message); failed = true; busy = false; };
   worker.onmessage = e => { if (!e.data.result) return; busy = false; if (e.data.era !== past.era) return; P = e.data.result; P.ms = e.data.ms; draw(); };
   function look() { busy = true; asked = sim.t; due = Infinity; const m = { seed: sim.seed, look: A.lite ? 2 : 3, era: past.era }; if (era !== past.era) { era = past.era; m.state = { ...sim }; sent = past.place; m.at = sent[0]; } else { const d = past.since(...sent); Object.assign(m, { steps: d.steps, acts: d.acts }); sent = [d.at, d.act]; } worker.postMessage(m); }
-  past.acted = () => { due = Math.min(due, performance.now() + 500); };
+  past.acted = k => { pilot.acted(k); due = Math.min(due, performance.now() + 500); };
   const city = i => DOCKS[i].city, num = v => v < 9.5 && Math.abs(v - Math.round(v)) > .2 ? v.toFixed(1) : n0(v);
+  const held = q => sim.ground.filter(v => q.aisle >= 0 && !v.down && !v.act && v.idle > 2 && Math.abs(v.z - AISLES[q.aisle]) < 2.1 && v.x < q.x && v.x > RACK_X - 2).length;
   function say(p) {
-    const by = A.clock(P.until), test = p.works ? p.kind === 'yard' ? `Tested: it leaves ${p.after < .5 ? 'on time' : `about ${plural(p.after, 'min')} late`}.` : `Tested: ${p.by === 'full' ? 'parcels turned away' : 'late parcels'} ${num(p.before)} down to ${num(p.after)}.` : 'No fix that was tested helps here.';
+    if (p.kind === 'inc') {
+      const q = sim.incidents.find(q => q.n === p.n), n = q.rerouted.length, stuck = held(q), less = p.inc === 'belt' ? p.late : p.lost, w = p.inc === 'belt' ? 'late parcels' : 'vehicle minutes lost', where = q.aisle < 0 ? 'the scanner' : 'aisle ' + sim.aisleName(q.aisle), now = [n && `${plural(n, 'vehicle')} sent around`, stuck && `${n0(stuck)} waiting behind it`].filter(Boolean).join(', ');
+      return { head: sim.incidentText(q), more: q.aisle < 0 ? 'Nothing passes until it is cleared.' : now ? now + '.' : 'No other vehicle is held up yet.', test: p.works ? `Tested: solved in ${n0(p.after)} min instead of ${n0(p.before)}${less[0] - less[1] > .5 ? `, ${w} ${num(less[0])} down to ${num(less[1])}` : ''}.` : 'Sending someone now would not be faster.', fix: p.acts ? 'Send worker' : '', did: `Sent a worker to ${where}`, key: 'inc' + p.n, sel: { inc: p.n } };
+    }
+    const by = A.clock(P.until), test = p.kind === 'slow' ? `Tested: late parcels stay at about ${num(p.after)}, with about 20% less belt energy.` : p.works ? p.kind === 'yard' ? `Tested: it leaves ${p.after < .5 ? 'on time' : `about ${plural(p.after, 'min')} late`}.` : `Tested: ${p.by === 'full' ? 'parcels turned away' : 'late parcels'} ${num(p.before)} down to ${num(p.after)}.` : 'No fix that was tested helps here.';
     const T = {
       jam: () => [`The stopped belt will make about ${plural(p.before, 'parcel')} late by ${by}`, '', 'Restart belt'],
       dock: () => [`Dock ${p.dock + 1} will miss its departure by ${p.min} min`, `${plural(Math.max(1, p.miss), 'parcel')} for ${city(p.dock)} would be left behind and late.`, `Leave ${p.min} min later`],
       full: () => [`The truck at dock ${p.dock + 1} will fill up at ${A.clock(p.at)}`, `About ${plural(Math.max(1, p.miss), 'parcel')} for ${city(p.dock)} would have to wait and be late.`, 'Send it now'],
       yard: () => [`Dock ${p.dock + 1} will miss its departure by ${p.min} min`, `Another truck will be using the yard at ${A.clock(p.at)}.`, p.acts?.[0][1] === p.dock ? `Leave ${Math.round(-p.acts[0][2] / 10)} min earlier` : p.acts ? `Send dock ${p.acts[0][1] + 1} earlier` : ''],
       belt: () => p.by === 'full' ? [`The belts will fill up`, `About ${plural(p.before, 'inbound parcel')} will be turned away by ${by}.`, 'Run belts at 125%'] : [`About ${plural(p.before, 'parcel')} will be late by ${by}`, 'The belts are the slowest part right now.', 'Run belts at 125%'],
+      slow: () => ['The rush is over, the belts can slow down', '', 'Belts to normal speed'],
       label: () => ['Parcels at the label check will be late', `${plural(p.count, 'parcel')} waiting for a new label.`, 'Fix labels'],
-    }[p.kind](); return { head: T[0], more: T[1], fix: p.acts ? T[2] : '', test, key: p.kind + (p.dock ?? ''), sel: p.dock !== undefined ? { dock: p.dock } : null, view: 'sorting' };
+    }[p.kind](); const did = { dock: () => `Let the truck to ${city(p.dock)} wait ${p.min} min`, full: () => `Sent the full truck to ${city(p.dock)}`, yard: () => p.acts?.[0][1] === p.dock ? `Sent the truck to ${city(p.dock)} earlier` : p.acts ? `Sent dock ${p.acts[0][1] + 1} earlier to clear the yard` : '', belt: () => 'Set the belts to 125%', slow: () => 'Set the belts back to normal speed', label: () => 'Fixed the labels at the label check', jam: () => 'Restarted the belt' }[p.kind]();
+    return { head: T[0], more: T[1], fix: p.acts ? T[2] : '', test, did, key: p.kind + (p.dock ?? ''), sel: p.dock !== undefined ? { dock: p.dock } : null, view: 'sorting' };
   }
-  const open = () => !P || !past.isLive ? [] : P.list.filter(p => (p.dock === undefined || (sim.trucks[p.dock].state === 'docked' && !sim.trucks[p.dock].go && !sim.trucks[p.dock].held)) && (p.kind !== 'jam' || sim.jam) && (p.kind !== 'label' || sim.lines.qa.some(q => !q.fixed)) && !p.done).map(p => ({ p, ...say(p) }));
-  function apply(q) { for (const [f, ...a] of q.p.acts) sim[f](...a); q.p.done = true; seen.set(q.key, sim.t); hud.toast(`${q.fix}: done. Checking the next 25 minutes again.`); draw(); }
+  const open = () => !P || !past.isLive ? [] : P.list.filter(p => (p.kind !== 'inc' || sim.incidents.some(q => q.n === p.n && !q.asked)) && (p.kind !== 'slow' || sim.plans.belt > 1) && (p.kind !== 'belt' || sim.plans.belt < 1.25) && (p.dock === undefined || (sim.trucks[p.dock].state === 'docked' && !sim.trucks[p.dock].go && !sim.trucks[p.dock].held)) && (p.kind !== 'jam' || sim.jam) && (p.kind !== 'label' || sim.lines.qa.some(q => !q.fixed)) && !p.done).map(p => ({ p, ...say(p) }));
+  function apply(q) { seen.set(q.key, sim.t); pilot.decide(q, 'you'); draw(); }
+  function sendWorker(n) { // help right away, tested or not
+    const i = sim.incidents.find(i => i.n === n && !i.asked), q = open().find(q => q.p.n === n && q.fix); if (!past.isLive) return past.blocked(); if (!i) return; if (q) return apply(q);
+    pilot.decide({ p: { kind: 'inc', n, acts: [['send', n]] }, head: sim.incidentText(i), fix: 'Send worker', did: `Sent a worker to ${i.aisle < 0 ? 'the scanner' : 'aisle ' + sim.aisleName(i.aisle)}` }, 'you'); draw();
+  }
   function go(q) { A.sheet(false); q.sel ? A.select(q.sel, true) : A.view(q.view); }
   function draw() {
-    const L = open(), k = past.isLive + '|' + failed + '|' + (P ? P.t : '') + L.map(q => q.head + q.fix).join('|'); if (k !== sig) {
-      sig = k; set($('#aheadsum'), failed ? 'Predictions are not available in this browser.' : !past.isLive ? 'Predictions are for the live shift. Go back to live to see them.' : !P ? 'Looking ahead.' : L.length ? `Until ${A.clock(P.until)}, from ${P.runs} simulated futures.` : `Nothing is expected to go wrong before ${A.clock(P.until)}.`);
-      $('#ahead').replaceChildren(...L.map(q => { const li = el('li'), t = el('button', 'link', ''), b = q.fix && el('button', 'sm', q.fix); t.append(el('b', '', q.head), el('span', '', [q.more, q.test].filter(Boolean).join(' '))); t.onclick = () => go(q); li.append(t); if (b) { b.onclick = () => apply(q); li.append(b); } return li; })); set($('#nahead'), L.length ? String(L.length) : ''); $('#nahead').hidden = !L.length;
+    const L = open(), J = [...L, ...pilot.routine()], k = past.isLive + '|' + failed + '|' + (P ? P.t : '') + J.map(q => q.head + q.more + q.fix + q.test).join('|') + sim.incidents.map(q => q.n + '' + !!q.asked); if (k !== sig) {
+      sig = k; set($('#aheadsum'), failed ? 'Predictions are not available in this browser.' : !past.isLive ? 'Predictions are for the live shift. Go back to live to see them.' : !P ? 'Looking ahead.' : sim.incidents.some(i => !i.asked && !P.list.some(p => p.n === i.n)) ? 'Something happened. Testing what helps.' : L.length ? `Until ${A.clock(P.until)}, from ${P.runs} simulated futures.` : `Nothing is expected to go wrong before ${A.clock(P.until)}.`);
+      $('#ahead').replaceChildren(...J.map(q => { const li = el('li'), t = el('button', 'link', ''), b = q.fix && el('button', 'sm', q.fix); t.append(el('b', '', q.head), el('span', '', [q.more, q.test].filter(Boolean).join(' '))); t.onclick = () => go(q); li.append(t); if (b) { b.onclick = () => apply(q); li.append(b); } return li; })); set($('#nahead'), J.length ? String(J.length) : ''); $('#nahead').hidden = !J.length;
     }
     // the most urgent one with a working fix also shows over the scene, until it is used or closed
-    const q = L.find(q => q.fix && q.p.kind !== 'jam' && !(sim.t - (seen.get(q.key) ?? -1e9) < 100)), box = $('#soon'); if (!q || sim.jam) { box.hidden = true; document.body.classList.remove('soon'); osig = ''; return; }
+    const q = L.find(q => q.fix && !/jam|inc|slow/.test(q.p.kind) && !(sim.t - (seen.get(q.key) ?? -1e9) < 100)), box = $('#soon'); if (!q || pilot.alone || !$('#alert').hidden) { box.hidden = true; document.body.classList.remove('soon'); osig = ''; return; }
     if (osig !== q.key + q.head) { osig = q.key + q.head; set($('#soon b'), q.head); set($('#soon span'), q.test); set($('#soonfix'), q.fix); const was = box.hidden; box.hidden = false; document.body.classList.add('soon'); if (was) hud.pop(box); } $('#soongo').onclick = () => go(q); $('#soonfix').onclick = () => { box.hidden = true; apply(q); }; $('#soonx').onclick = () => { seen.set(q.key, sim.t); draw(); };
   }
 
@@ -90,8 +102,9 @@ export function makeOps(A) {
   }
   document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => { sim.setBelt(+b.dataset.o); gear(); }; }); $('#turns').onclick = () => { sim.setSmart(!sim.smart); gear(); };
 
-  return { heat, get kind() { return kind; }, open, apply, energy, charging, service, leftText, get result() { return P; }, update(tab) {
+  const pilot = makePilot(A, { open, service, leftText, redraw: () => draw(), get result() { return P; } }); let incs = 0;
+  return { heat, pilot, sendWorker, held, get kind() { return kind; }, open, apply, energy, charging, service, leftText, get result() { return P; }, update(tab) {
     if (past.isLive && !failed && !busy && (sim.t - asked >= 60 || !P || performance.now() > due)) look(); if (sim.t < asked) asked = sim.t;
-    draw(); if (tab === 'equipment') gear(); if (kind && beat++ % 5 === 0) spots(); if (past.isLive && sim.shiftEnd > ended) { ended = sim.shiftEnd; hud.toast('The shift has ended. Its report is ready: choose Shift report.'); }
+    if (sim.incN !== incs) { incs = sim.incN; due = Math.min(due, performance.now() + 300); } pilot.update(); draw(); if (tab === 'equipment') gear(); if (kind && beat++ % 5 === 0) spots(); if (past.isLive && sim.shiftEnd > ended) { ended = sim.shiftEnd; hud.toast('The shift has ended. Its report is ready: choose Shift report.'); }
   } };
 }
