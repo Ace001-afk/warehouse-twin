@@ -6,10 +6,11 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Ask questions in plain words, rewind the shift, compare two plans
 - Live incidents: fallen boxes, a broken-down vehicle or a jammed belt. Traffic goes another way and a worker puts it right
 - Eighteen staff load trucks, unload, pick and check labels in step with the real parcels, and two more fix incidents
+- A best plan finder: set a goal, such as 98% on time at the lowest energy, and it searches 280 mixes of robots, forklifts and belt speed
 - An autopilot that tests each response in simulated futures, asks first or acts alone, and checks its own results
 - Floor heatmaps, predictions with tested fixes, energy and service, and a shift report as PDF
 
 Run it: `npm install`, `node build.mjs`, `node serve.mjs`, then open http://localhost:5180.
 The simulation is in `src/sim.js`. Replace it with a live data feed to connect a real building.
 
-Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`.
+Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`.
