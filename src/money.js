@@ -4,7 +4,7 @@ import { DISPLAY } from './sim.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, set = (e, v) => { if (e.textContent !== v) e.textContent = v; }, KEY = 'warehouse-prices', fine = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e7;
 
 export function makeMoney({ sim }) {
-  const own = {}, heard = []; let cur = '$'; for (const c in SAMPLE) own[c] = { ...SAMPLE[c] };
+  const own = {}, heard = []; let cur = '₹'; for (const c in SAMPLE) own[c] = { ...SAMPLE[c] };
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { if (Object.hasOwn(SAMPLE, s.cur)) cur = s.cur; for (const c in SAMPLE) for (const [k] of PRICES) if (fine(s.own?.[c]?.[k])) own[c][k] = s.own[c][k]; } } catch { /* not allowed here: start from the samples */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cur, own })); } catch { /* kept for this visit only */ } }, changed = () => { save(); update(); heard.forEach(f => f()); };
   const show = v => money(v, cur), count = k => sim.fleet.filter(v => v.kind === k).length;
