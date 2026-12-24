@@ -1,4 +1,5 @@
 // Full warehouse twin: draws what src/sim.js reports. World: three x = sim x, y up, z = sim z. Docks face +z.
+import './start.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -6,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Sim, DOCKS, LINES, CAP, BELT_Y, ROWS_Z, RACK_X, RACK_END, HALL, DISPLAY, FORK, STAGE_X, catOf, prodOf, goodsOf, CATS, BAYS } from './sim.js';
+import { dayStart } from './feed.js';
 import { ahead } from './traffic.js';
 import { makeLook, SITE } from './look.js';
 import { makePanel } from './panel.js';
@@ -150,7 +152,7 @@ function rackLabels() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I);
   const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; const signs = new THREE.Mesh(g, look.live(new THREE.MeshStandardMaterial({ map: t, roughness: .45, polygonOffset: true, polygonOffsetFactor: -2 }))); scene.add(signs); steel.push(signs);
 }
-const boards = [], clock = t => { const m = Math.floor(6 * 60 + t * DISPLAY / 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const boards = [], clock = t => { const m = Math.floor(dayStart() + t * DISPLAY / 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 function buildBoards() {
   DOCKS.forEach((d, i) => {
     const c = document.createElement('canvas'); c.width = 768; c.height = 208; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const m = new THREE.Mesh(new THREE.PlaneGeometry(3.0, .8125), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.7, 1.7, 1.7) })); m.position.set(d.x, 6.55, 21.60); m.rotation.y = Math.PI; scene.add(m);
@@ -160,7 +162,7 @@ function buildBoards() {
 }
 export const dockText = t => t.state === 'docked' ? t.go ? 'Leaves when yard is clear' : t.held ? 'Held' : 'Leaves ' + clock(sim.t + Math.max(0, t.cutoff)) : t.state === 'arriving' ? 'Arriving' : t.state === 'leaving' ? 'Leaving' : 'Next truck due';
 function drawBoards() {
-  sim.trucks.forEach((t, i) => { const b = boards[i], d = DOCKS[i], s = dockText(t) + t.load; if (s === b.s) return; b.s = s; const x = b.c.getContext('2d'); x.fillStyle = '#07090a'; x.fillRect(0, 0, 768, 208); x.textBaseline = 'alphabetic'; x.textAlign = 'left'; x.fillStyle = '#ffb347'; x.font = '700 84px "Segoe UI",sans-serif'; x.fillText(d.city, 24, 88); x.textAlign = 'right'; x.fillText(`${t.load}/${CAP}`, 744, 88); x.textAlign = 'left'; x.font = '600 54px "Segoe UI",sans-serif'; x.fillStyle = '#e9ecee'; x.fillText(dockText(t), 24, 156); x.fillStyle = '#2b3033'; x.fillRect(24, 178, 720, 12); x.fillStyle = '#ffb347'; x.fillRect(24, 178, 720 * t.load / CAP, 12); b.t.needsUpdate = true; });
+  sim.trucks.forEach((t, i) => { const b = boards[i], d = DOCKS[i], s = dockText(t) + t.load; if (s === b.s) return; b.s = s; const x = b.c.getContext('2d'); x.fillStyle = '#07090a'; x.fillRect(0, 0, 768, 208); x.textBaseline = 'alphabetic'; x.textAlign = 'left'; x.fillStyle = '#ffb347'; x.font = '700 84px "Segoe UI",sans-serif'; x.fillText(d.city, 24, 88, 540); x.textAlign = 'right'; x.fillText(`${t.load}/${CAP}`, 744, 88); x.textAlign = 'left'; x.font = '600 54px "Segoe UI",sans-serif'; x.fillStyle = '#e9ecee'; x.fillText(dockText(t), 24, 156); x.fillStyle = '#2b3033'; x.fillRect(24, 178, 720, 12); x.fillStyle = '#ffb347'; x.fillRect(24, 178, 720 * t.load / CAP, 12); b.t.needsUpdate = true; });
 }
 // Outside walls, only shown to a camera standing in the yard (the baked walls face inwards so the building can be viewed from above).
 const facade = new THREE.Group();
@@ -238,7 +240,7 @@ function stepCam(dt) {
   camera.rotation.set(cam.pitch, cam.yaw, 0, 'YXZ'); camera.updateMatrixWorld();
   const c = camera.position, out = c.z > 22.05 || c.x < HALL.x0 || c.x > HALL.x1 || c.z < HALL.z0 || c.y > 9.6; roof.visible = !out; facade.visible = out && c.y < 9.6; const near = clamp(c.y > 12 ? 1 : .08, .08, 1); if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
 }
-addEventListener('keydown', e => { if (e.target.matches?.('input')) return; const k = e.key.toLowerCase(); if ('wasdqe'.includes(k) || k.startsWith('arrow')) { if (e.target.matches?.('button') && k.startsWith('arrow')) return; keys[k] = true; if (cam.orbit?.of || cam.fixed) release(); if (k.startsWith('arrow')) e.preventDefault(); } if (k === 'shift') keys.shift = true; if (k === 'escape') { panel.escape(); panel.sheet(false); select(null); } });
+addEventListener('keydown', e => { if (e.target.matches?.('input,select')) return; const k = e.key.toLowerCase(); if ('wasdqe'.includes(k) || k.startsWith('arrow')) { if (e.target.matches?.('button') && k.startsWith('arrow')) return; keys[k] = true; if (cam.orbit?.of || cam.fixed) release(); if (k.startsWith('arrow')) e.preventDefault(); } if (k === 'shift') keys.shift = true; if (k === 'escape') { panel.escape(); panel.sheet(false); select(null); } });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 const ptr = new Map(); let moved = 0, gap = 0;
 canvas.addEventListener('pointerdown', e => { hud.hintOff(); if (cam.orbit) hud.gsap.killTweensOf(cam.orbit); if (!ptr.size) moved = 0; ptr.set(e.pointerId, [e.clientX, e.clientY]); try { canvas.setPointerCapture(e.pointerId); } catch {} if (ptr.size === 2) { const [a, b] = [...ptr.values()]; gap = Math.hypot(a[0] - b[0], a[1] - b[1]); moved = 99; } });

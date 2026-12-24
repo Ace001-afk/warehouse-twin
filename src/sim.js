@@ -1,4 +1,5 @@
-// Warehouse simulation. No rendering code here: swap this module for a live data feed later.
+// Warehouse simulation. No rendering code here. Parcels and truck times are random, or come from an imported day (feed.js).
+import { FEED, setFeed } from './feed.js';
 import { Route, DIM, setRoute, advance, arrived, steering } from './traffic.js';
 import { incidents } from './incidents.js';
 import { staff } from './staff.js';
@@ -6,6 +7,7 @@ export const DOCKS = [
   { code: 'LIS', city: 'Lisbon' }, { code: 'LYS', city: 'Lyon' }, { code: 'MXP', city: 'Milan' }, { code: 'VIE', city: 'Vienna' }, { code: 'PRG', city: 'Prague' },
   { code: 'OSL', city: 'Oslo' }, { code: 'HAM', city: 'Hamburg' }, { code: 'GDN', city: 'Gdansk' }, { code: 'ATH', city: 'Athens' }, { code: 'DUB', city: 'Dublin' },
 ].map((d, i) => ({ ...d, i, x: i * 6 }));
+export const useFeed = f => { setFeed(f); f?.docks.forEach((n, i) => { DOCKS[i].city = n; }); };
 
 export const DISPLAY = 6; // displayed seconds per simulated second
 export const FORK = 1.62; // forklift centre to load centre
@@ -72,14 +74,15 @@ export class Sim {
   // plan: the settings a what-if run may change. sameDay: parcels and trucks no longer depend on what the vehicles do, so two plans meet the same shift.
   constructor(seed = 7, plan = {}) {
     this.plans = { robots: 11, forklifts: 5, volume: 1, belt: 1, dwell: 1, sameDay: false, ...plan }; this.seed = seed; this.arrivals = 0; this.made = { loaded: 0, late: 0, time: 0, picks: 0, stored: 0, full: 0 };
-    const N = GRID.w * GRID.h; this.heat = { go: new Float32Array(N), jam: new Float32Array(N), wait: new Float32Array(N) }; this.tens = []; this.tenN = 0; this.left = []; this.used = { vehicles: 0, belts: 0 }; this.smart = false; this.shiftEnd = SHIFT;
+    const N = GRID.w * GRID.h; this.heat = { go: new Float32Array(N), jam: new Float32Array(N), wait: new Float32Array(N) }; this.tens = []; this.tenN = 0; this.left = []; this.used = { vehicles: 0, belts: 0 }; this.smart = false; this.shiftEnd = FEED ? FEED.end : SHIFT;
+    if (FEED) { this.from = plan.from ?? 0; this.feedAt = FEED.rows.t.findIndex(t => t >= this.from); if (this.feedAt < 0) this.feedAt = FEED.rows.t.length; this.gate = []; this.share = 0; } // from: where in the imported day this run starts
     this.motors = [['main', 'Main belt motor', 1987.5, 'M-01'], ['in0', 'Inbound belt 1 motor', 1402, 'M-02'], ['in2', 'Inbound belt 2 motor', 866, 'M-03'], ['pick', 'Pick belt motor', 1931, 'M-04'], ['qa', 'Label check belt motor', 540, 'M-05'], ['dock', 'Dock lane motors', 1255, 'M-06']].map(([line, name, run, id]) => ({ line, name, id, run, was: run, life: 2000, booked: false, kwh: 0 }));
     this.r = seed; this.t = 0; this.next = 48210; this.parcels = new Map(); this.done = [];
     this.lines = {}; for (const k in LINES) this.lines[k] = [];
     this.surge = false; this.jam = null; this.spawnIn = 0; this.laneTurn = 0; this.yard = null;
     this.giveWay = []; this.results = []; this.buckets = []; this.bucketT = 0; this.bucketN = 0; this.shipped = 0; this.trucksOut = 0; this.lateBy = DOCKS.map(() => 0); this.startCrew(); this.startStaff();
     this.log = []; this.dirtySlots = new Set(); this.pickQueue = 0; this.moves = []; this.scans = []; this.nextWrong = 20;
-    this.trucks = DOCKS.map((d, i) => ({ i, id: 'TR-' + (301 + i), state: 'docked', u: 0, x: 0, load: 0, cutoff: 45 + (i * 7 % 10) * 26, held: false, go: false, timer: 0, ids: [] }));
+    this.trucks = DOCKS.map((d, i) => ({ i, id: 'TR-' + (301 + i), state: 'docked', u: 0, x: 0, load: 0, cutoff: this.leaves(i, 45 + (i * 7 % 10) * 26), held: false, go: false, timer: 0, ids: [] }));
     this.truckNo = 311;
     this.slots = [];
     for (let f = 0; f < ROWS_Z.length * 2; f++) for (let p = 0; p < POS; p++) for (let l = 0; l < LEVELS; l++) {
@@ -119,6 +122,16 @@ export class Sim {
     };
     p.events.push([this.t, line === 'pick' ? 'Picked from storage' : 'Unloaded from inbound trailer']);
     L.push(p); this.parcels.set(p.id, p); this.place(p); return p;
+  }
+  // Imported parcels wait at the gate until a belt is free. After half a displayed hour there, one counts as turned away.
+  feed() {
+    const R = FEED.rows, G = this.gate, much = this.plans.volume * (this.surge ? 1.35 : 1); while (this.feedAt < R.t.length && R.t[this.feedAt] <= this.t + this.from) { const i = this.feedAt++; this.share += much; for (let c = 1; this.share >= .999; c++) { this.share -= 1; G.push([i, c, this.t]); } }
+    while (G.length && this.t - G[0][2] > 300) { G.shift(); this.made.full++; }
+    const go = line => { if (!G.length || (this.lines[line].length && this.lines[line].at(-1).s < GAP)) return false; const [i, c, born] = G.shift(), more = { id: c > 1 ? `${R.id[i]}/${c}` : R.id[i], dest: R.d[i], born }; if (R.due[i]) more.promise = R.due[i] - this.from; if (R.type[i]) more.type = R.type[i]; if (R.kg[i]) more.kg = R.kg[i]; this.day(++this.arrivals, () => this.add(line, more)); return true; };
+    if (this.pickQueue > 0 && go('pick')) this.pickQueue--; if (this.spawnIn <= 0) { for (let k = 0; k < 3; k++) if (go(['main', 'in0', 'in2'][this.laneTurn++ % 3])) { this.spawnIn = .8; break; } }
+  }
+  leaves(i, usual) { // seconds until the truck now at dock i leaves: at the next time on the imported list, if there is one
+    const T = FEED?.trucks?.[i], now = this.t + (this.from ?? 0), t = T?.find(t => t > now + 10); return t === undefined ? usual : Math.max(5, t - now + (this.plans.dwell - 1) * 280);
   }
   place(p) { const q = LINES[p.line].at(p.s); p.x = q.x; p.z = q.z; p.ry = q.ry; }
   where(p) {
@@ -187,11 +200,11 @@ export class Sim {
   step(dt) {
     this.t += dt;
     this.spawnIn -= dt;
-    if (this.spawnIn <= 0) {
+    if (FEED) this.feed(); else if (this.spawnIn <= 0) {
       this.day(++this.arrivals, () => { this.spawnIn += (this.surge ? .78 : 1.05) / this.plans.volume * (.7 + this.rnd() * .6) - (this.plans.sameDay ? 0 : this.spawnIn);
         const lane = ['main', 'in0', 'in2'][this.laneTurn++ % 3]; if (!this.add(lane)) this.made.full++; });
     }
-    if (this.pickQueue > 0 && this.add('pick')) this.pickQueue--;
+    if (!FEED && this.pickQueue > 0 && this.add('pick')) this.pickQueue--;
     if (this.t > this.nextWrong) { this.nextWrong = this.t + 420; if (!this.slots.some(s => s.wrong !== undefined)) this.misplace(); }
     // parcels moving across onto the main belt, as places on that belt that others must leave free
     const joining = []; for (const k in MERGE) { const p = this.lines[k][0]; if (p?.join) joining.push(MERGE[k] - (LINES[k].len - p.s) * SPEED / PUSH); }
@@ -273,7 +286,7 @@ export class Sim {
           const left = -k.u; k.v = Math.max(1.5, Math.min(15, Math.sqrt(2 * 4 * left + 1))); k.u += k.v * dt; if (k.u >= 0) { k.back = true; k.u = U_ROAD; }
         } else {
           k.v = Math.min(6.5, Math.sqrt(2 * 2 * k.u) + .4); k.u -= k.v * dt;
-          if (k.u <= 0) { k.u = 0; k.state = 'docked'; k.back = false; k.trip = (k.trip || 0) + 1; k.cutoff = this.day(-k.trip * 10 - k.i, () => (250 + this.rnd() * 60) * this.plans.dwell); k.timer = 2; if (this.yard === k) this.yard = null; this.note(`${k.id} docked at ${k.i + 1} for ${d.city}`); }
+          if (k.u <= 0) { k.u = 0; k.state = 'docked'; k.back = false; k.trip = (k.trip || 0) + 1; k.cutoff = this.leaves(k.i, this.day(-k.trip * 10 - k.i, () => (250 + this.rnd() * 60) * this.plans.dwell)); k.timer = 2; if (this.yard === k) this.yard = null; this.note(`${k.id} docked at ${k.i + 1} for ${d.city}`); }
         }
       }
     }

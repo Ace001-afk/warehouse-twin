@@ -1,6 +1,7 @@
 // Floor heatmaps, predictions with tested fixes, and energy and maintenance.
 import * as THREE from 'three';
 import { makePilot } from './pilot.js';
+import { FEED } from './feed.js';
 import { DOCKS, AISLES, FACES, GRID, RACK_END, RACK_X, DISPLAY, KWH } from './sim.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 const n0 = v => Math.round(v).toLocaleString('en'), plural = (n, w) => `${n0(n)} ${w}${Math.round(n) === 1 ? '' : 's'}`;
@@ -43,7 +44,7 @@ export function makeOps(A) {
   document.querySelectorAll('#floor button').forEach(b => { b.onclick = () => heat(b.dataset.o); });
 
   // ---- predictions
-  const worker = new Worker('ahead.js', { type: 'module' }); worker.onerror = e => { console.error(e.message); failed = true; busy = false; };
+  const worker = new Worker('ahead.js', { type: 'module' }); if (FEED) worker.postMessage({ feed: FEED }); worker.onerror = e => { console.error(e.message); failed = true; busy = false; };
   worker.onmessage = e => { if (!e.data.result) return; busy = false; if (e.data.era !== past.era) return; P = e.data.result; P.ms = e.data.ms; draw(); };
   function look() { busy = true; asked = sim.t; due = Infinity; const m = { seed: sim.seed, look: A.lite ? 2 : 3, era: past.era }; if (era !== past.era) { era = past.era; m.state = { ...sim }; sent = past.place; m.at = sent[0]; } else { const d = past.since(...sent); Object.assign(m, { steps: d.steps, acts: d.acts }); sent = [d.at, d.act]; } worker.postMessage(m); }
   past.acted = k => { pilot.acted(k); due = Math.min(due, performance.now() + 500); };

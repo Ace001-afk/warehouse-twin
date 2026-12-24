@@ -5,6 +5,7 @@ import { wide } from './hud.js';
 import { makeTimeline } from './timeline.js';
 import { makeWhatIf } from './whatif.js';
 import { makeMoney } from './money.js';
+import { makeData } from './data.js';
 import { makeAsk } from './ask.js';
 import { makeOps } from './ops.js';
 import { makeReport } from './report.js';
@@ -85,7 +86,7 @@ export function makePanel(A) {
   document.querySelectorAll('#views [data-v]').forEach(b => { b.onclick = () => { A.select(null); sheet(false); A.view(b.dataset.v); }; });
   $('#track').onclick = () => { const p = sim.lines.main.find(p => p.s < 16 && !p.fault) || sim.lines.main[0] || sim.lines.in0[0]; if (p) { sheet(false); A.select({ parcel: p.id }, true); } };
   // The three tools that work on the whole shift
-  const night = async m => { if (A.mode() !== m && !$('#light').disabled) await $('#light').onclick(); }, T = { ...A, sheet, light: night, option: v => $(`#colour [data-o=${v}]`).click(), money: makeMoney(A) }; $('#cost').onclick = () => { whatif.close(); report.close(); show('equipment'); if (!wide()) sheet(true); };
-  const time = makeTimeline(T), whatif = makeWhatIf(T), ops = makeOps({ ...T, option: A.option }), report = makeReport(T, ops), asker = makeAsk({ ...T, whatif, ops, report, trouble, tab: n => { show(n); if (!wide()) sheet(true); } }); $('#plans').onclick = () => { sheet(false); report.close(); whatif.open(); }; $('#bestplan').onclick = () => { sheet(false); report.close(); whatif.best(); }; $('#rw').onclick = () => { const on = document.body.classList.toggle('tl'); $('#rw').setAttribute('aria-pressed', on); A.resize(); time.update(); hud.marks(); };
-  return { init, update, card, sheet, ask: asker.ask, whatif, ops, report, trouble, escape: () => { whatif.close(); report.close(); asker.close(); }, zone: t => set($('#zone'), t) };
+  const night = async m => { if (A.mode() !== m && !$('#light').disabled) await $('#light').onclick(); }, T = { ...A, sheet, light: night, option: v => $(`#colour [data-o=${v}]`).click(), money: makeMoney(A) }; T.data = makeData(T); $('#own').onclick = () => { sheet(false); whatif.close(); report.close(); T.data.open(); }; $('#cost').onclick = () => { T.data.close(); whatif.close(); report.close(); show('equipment'); if (!wide()) sheet(true); };
+  const time = makeTimeline(T), whatif = makeWhatIf(T), ops = makeOps({ ...T, option: A.option }), report = makeReport(T, ops), asker = makeAsk({ ...T, whatif, ops, report, trouble, tab: n => { show(n); if (!wide()) sheet(true); } }); $('#plans').onclick = () => { sheet(false); T.data.close(); report.close(); whatif.open(); }; $('#bestplan').onclick = () => { sheet(false); T.data.close(); report.close(); whatif.best(); }; $('#rw').onclick = () => { const on = document.body.classList.toggle('tl'); $('#rw').setAttribute('aria-pressed', on); A.resize(); time.update(); hud.marks(); };
+  return { init, update, card, sheet, ask: asker.ask, whatif, ops, report, trouble, data: T.data, escape: () => { T.data.close(); whatif.close(); report.close(); asker.close(); }, zone: t => set($('#zone'), t) };
 }

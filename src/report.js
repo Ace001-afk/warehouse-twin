@@ -1,14 +1,15 @@
 // The shift on one page. The page is a list of drawing steps, shown on screen as SVG and saved as a real PDF, so both always match.
 import { DOCKS, DISPLAY, CATS } from './sim.js';
 import { hotspots } from './ops.js';
+import { FEED } from './feed.js';
 const $ = s => document.querySelector(s), W = 595, H = 842, INK = '#14181b', MUTE = '#5a656d', GO = '#0b8f72', AMBER = '#c97a12', RED = '#c2333a', LINE = '#d8dde0', n0 = v => Math.round(v).toLocaleString('en');
 const pen = document.createElement('canvas').getContext('2d'), wide = (t, s, b) => { pen.font = `${b ? 700 : 400} ${s}px Arial`; return pen.measureText(t).width; };
 
 export function layout(A, ops) {
   const { sim, past, clock } = A, D = [], text = (x, y, t, s = 9.5, o = {}) => { t = String(t); if (o.max) while (t.length > 4 && wide(t, s, o.b) > o.max) t = t.replace(/\W*.(…)?$/, '…'); const w = wide(t, s, o.b); D.push({ k: 't', x: o.r ? x - w : o.c ? x - w / 2 : x, y, t, s, b: !!o.b, f: o.f ?? INK }); return w; }, rect = (x, y, w, h, f) => D.push({ k: 'r', x, y, w, h, f }), line = (P, c = LINE, w = .7) => D.push({ k: 'l', P, c, w });
   const M = 40, R = W - M, m = sim.made, onTime = 1 - m.late / Math.max(1, m.loaded), hours = Math.max(.05, sim.t * DISPLAY / 3600), done = sim.t >= sim.shiftEnd - .01, marks = past.marks.filter(q => q.t <= sim.t), curve = past.curve.filter(c => c[0] <= sim.t), head = (x, y, t, r) => { text(x, y, t, 11, { b: true }); line([[x, y + 6], [r, y + 6]]); };
-  text(M, 58, 'Shift report', 24, { b: true }); text(R, 50, 'Halden warehouse', 10.5, { b: true, r: true }); text(R, 63, 'Digital twin demo, sample data', 9, { r: true, f: MUTE });
-  const E = ops.energy(), C = A.money.now(), alerts = marks.filter(q => q.kind === 'alert'), stops = alerts.filter(q => /Belt stopped|jammed in the scanner/.test(q.text)).length; text(M, 76, `06:00 to ${clock(sim.t)}${sim.t < 4800 ? ', shift still running' : ''}`, 10.5, { f: MUTE });
+  text(M, 58, 'Shift report', 24, { b: true }); text(R, 50, 'Halden warehouse', 10.5, { b: true, r: true }); text(R, 63, FEED ? `Data: ${FEED.name}` : 'Digital twin demo, sample data', 9, { r: true, f: MUTE });
+  const E = ops.energy(), C = A.money.now(), alerts = marks.filter(q => q.kind === 'alert'), stops = alerts.filter(q => /Belt stopped|jammed in the scanner/.test(q.text)).length; text(M, 76, `${clock(0)} to ${clock(sim.t)}${sim.t < (FEED ? FEED.end : 4800) ? ', shift still running' : ''}`, 10.5, { f: MUTE });
   const worst = [...sim.left].sort((a, b) => b.late - a.late)[0]; text(M, 102, `${n0(m.loaded)} parcels loaded, ${m.late ? n0(m.late) + ' of them late' : 'none late'}. ${stops ? `The belt stopped ${stops === 1 ? 'once' : stops + ' times'}.` : 'The belt never stopped.'}${worst?.late ? ` Most late on one truck: ${worst.late}, to ${DOCKS[worst.i].city}.` : ''}`, 11, { max: R - M });
   const K = [['Loaded on time', (onTime * 100).toFixed(1) + '%'], ['Parcels per hour', n0(m.loaded / hours)], ['Door to truck', (m.time / Math.max(1, m.loaded) * DISPLAY / 60).toFixed(1) + ' min'], ['Trucks departed', n0(sim.trucksOut)], ['Pallets picked', n0(m.picks)], ['Pallets put away', n0(m.stored)], ['Storage full', n0(sim.fill() * 100) + '%'], ['Energy used', n0(E.vehicles + E.belts) + ' kWh'], ['Cost so far', A.money.show(C.total)], ['Cost per parcel', A.money.show(C.each)]], cw = (R - M) / 5;
   K.forEach(([k, v], i) => { const x = M + i % 5 * cw, y = 124 + Math.floor(i / 5) * 46; line([[x, y], [x + cw - 12, y]], i ? LINE : GO, i ? .7 : 1.6); text(x, y + 14, k, 9, { f: MUTE }); text(x, y + 33, v, 17, { b: true }); });
@@ -28,7 +29,7 @@ export function layout(A, ops) {
   const ny = 684; head(M, ny, 'To follow up', R); const F = sim.faults(), kind = k => F.filter(q => q.sev === k).length, T = [], P = past.isLive ? ops.open() : [];
   for (const q of P.slice(0, 2)) T.push(`${q.head}. ${q.fix ? `Suggested: ${q.fix[0].toLowerCase() + q.fix.slice(1)}.` : q.more}`); for (const q of S) if (!q.m.booked && q.left < q.m.life * .03) T.push(`Book a service for ${q.id}, ${q.name.toLowerCase()}: ${ops.leftText(q).toLowerCase()}.`); const wrong = sim.slots.filter(q => q.found); if (wrong.length) T.push(`Move ${wrong.length === 1 ? 'the misplaced pallet' : wrong.length + ' misplaced pallets'}: ${wrong.slice(0, 3).map(q => q.id).join(', ')}.`); if (sim.lines.qa.length) T.push(`${sim.lines.qa.length} ${sim.lines.qa.length > 1 ? 'parcels wait' : 'parcel waits'} at the label check.`);
   const space = CATS.map((c, k) => { const s = sim.slots.filter(q => q.cat === k && !q.off); return { c, p: s.filter(q => q.full).length / s.length }; }).sort((a, b) => b.p - a.p)[0]; T.push(`${space.c.name} has the least free space: ${n0(space.p * 100)}% full.`); T.slice(0, 7).forEach((t, i) => { rect(M, ny + 15 + i * 16.5, 3, 3, GO); text(M + 10, ny + 20 + i * 16.5, t, 9.8, { max: R - M - 10 }); });
-  line([[M, 806], [R, 806]]); text(M, 819, 'Made by the warehouse twin from its own simulation. All figures are sample data. Cost is without wages and rent.', 8, { f: MUTE }); text(R, 819, `Printed ${clock(sim.t)}`, 8, { r: true, f: MUTE }); return D;
+  line([[M, 806], [R, 806]]); text(M, 819, `Made by the warehouse twin from its own simulation${FEED ? ', with parcels from your file' : '. All figures are sample data'}. Cost is without wages and rent.`, 8, { f: MUTE }); text(R, 819, `Printed ${clock(sim.t)}`, 8, { r: true, f: MUTE }); return D;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -45,6 +46,6 @@ export function toPdf(D) {
 export function makeReport(A, ops) {
   const box = $('#report'); let D = null;
   const open = () => { D = layout(A, ops); $('#page').replaceChildren(toSvg(D)); if (box.hidden) { box.hidden = false; document.body.classList.add('plans'); A.hud.pop(box); } box.scrollTop = 0; }, close = () => { if (box.hidden) return; box.hidden = true; document.body.classList.remove('plans'); };
-  const save = () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([toPdf(D)], { type: 'application/pdf' })); a.href = u; a.download = `shift-report-0600-${A.clock(A.sim.t).replace(':', '')}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
-  $('#rsave').onclick = save; $('#rnew').onclick = open; $('#rclose').onclick = close; $('#rep').onclick = () => { A.sheet(false); open(); }; return { open, close, pdf: () => toPdf(D ?? (D = layout(A, ops))) };
+  const save = () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([toPdf(D)], { type: 'application/pdf' })); a.href = u; a.download = `shift-report-${A.clock(0).replace(':', '')}-${A.clock(A.sim.t).replace(':', '')}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
+  $('#rsave').onclick = save; $('#rnew').onclick = open; $('#rclose').onclick = close; $('#rep').onclick = () => { A.sheet(false); A.data.close(); open(); }; return { open, close, pdf: () => toPdf(D ?? (D = layout(A, ops))) };
 }
