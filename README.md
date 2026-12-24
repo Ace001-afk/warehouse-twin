@@ -7,6 +7,7 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Live incidents: fallen boxes, a broken-down vehicle or a jammed belt. Traffic goes another way and a worker puts it right
 - Eighteen staff load trucks, unload, pick and check labels in step with the real parcels, and two more fix incidents
 - A best plan finder: set a goal, such as 98% on time at the lowest energy, and it searches 280 mixes of robots, forklifts and belt speed
+- Cost in money: what the shift costs per hour and per parcel with your own prices, also in the plan comparison, the plan finder and the shift report
 - An autopilot that tests each response in simulated futures, asks first or acts alone, and checks its own results
 - Floor heatmaps, predictions with tested fixes, energy and service, and a shift report as PDF
 
