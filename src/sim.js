@@ -75,7 +75,7 @@ export class Sim {
   // plan: the settings a what-if run may change. sameDay: parcels and trucks no longer depend on what the vehicles do, so two plans meet the same shift.
   constructor(seed = 7, plan = {}) {
     this.plans = { robots: 11, forklifts: 5, volume: 1, belt: 1, dwell: 1, sameDay: false, ...plan }; this.seed = seed; this.arrivals = 0; this.made = { loaded: 0, late: 0, time: 0, picks: 0, stored: 0, full: 0 };
-    const N = GRID.w * GRID.h; this.heat = { go: new Float32Array(N), jam: new Float32Array(N), wait: new Float32Array(N) }; this.tens = []; this.tenN = 0; this.left = []; this.used = { vehicles: 0, belts: 0 }; this.smart = false; this.shiftEnd = FEED ? FEED.end : SHIFT;
+    const N = GRID.w * GRID.h; this.heat = { go: new Float32Array(N), jam: new Float32Array(N), wait: new Float32Array(N) }; this.tens = []; this.tenN = 0; this.left = []; this.used = { vehicles: 0, belts: 0 }; this.smart = false; this.careful = !!plan.careful; this.shiftEnd = FEED ? FEED.end : SHIFT;
     if (FEED) { this.from = plan.from ?? 0; this.feedAt = FEED.rows.t.findIndex(t => t >= this.from); if (this.feedAt < 0) this.feedAt = FEED.rows.t.length; this.gate = []; this.share = 0; } // from: where in the imported day this run starts
     this.motors = [['main', 'Main belt motor', 1987.5, 'M-01'], ['in0', 'Inbound belt 1 motor', 1402, 'M-02'], ['in2', 'Inbound belt 2 motor', 866, 'M-03'], ['pick', 'Pick belt motor', 1931, 'M-04'], ['qa', 'Label check belt motor', 540, 'M-05'], ['dock', 'Dock lane motors', 1255, 'M-06']].map(([line, name, run, id]) => ({ line, name, id, run, was: run, life: 2000, booked: false, kwh: 0 }));
     this.r = seed; this.t = 0; this.next = 48210; this.parcels = new Map(); this.done = [];
@@ -173,6 +173,7 @@ export class Sim {
   extend(i, s) { const k = this.trucks[i]; if (k.state !== 'docked' || k.go) return; k.cutoff += s; this.note(`${k.id} to ${DOCKS[i].city} leaves ${Math.abs(Math.round(s * DISPLAY / 60))} min ${s < 0 ? 'earlier' : 'later'}`); }
   setBelt(f) { if (f === this.plans.belt) return; this.plans.belt = f; this.note(`Belt speed set to ${Math.round(f * 100)}%`); }
   setSmart(on) { this.smart = on; this.note(on ? 'Charging in turns, before batteries run low' : 'Charging only when a battery is low'); }
+  setCare(on) { if (on === this.careful) return; this.careful = on; this.note(on ? 'Vehicles now slow down near people' : 'Vehicles no longer slow down near people'); }
   service(id) { const m = this.motors.find(m => m.id === id) ?? this.fleet.find(v => v.id === id); if (!m || m.booked) return; m.booked = true; this.note(`Service booked for ${m.id} at the end of the shift`); }
   // What the machines did: floor activity, energy and running hours.
   meter(dt) {
@@ -341,7 +342,7 @@ export class Sim {
       if (v.act) { v.v = 0; v.turning = false; steering(v, dt); this.handle(v, dt); continue; }
       if (v.wait > 0) { v.wait -= dt; v.v = 0; continue; }
       if (arrived(v)) { this.plan(v); continue; }
-      const p = advance(v, dt, this.ground, this.stops); if (p) { v.act = p.act; v.slot = p.slot ?? v.slot; v.ph = 0; v.u = 0; v.hold = v.kind === 'Forklift' ? .3 : .7; }
+      const p = advance(v, dt, this.ground, this.stops, this.careful ? this.topSpeed(v) : Infinity); if (p) { v.act = p.act; v.slot = p.slot ?? v.slot; v.ph = 0; v.u = 0; v.hold = v.kind === 'Forklift' ? .3 : .7; }
       if (v.aim >= 0 && v.x > RACK_END) v.aim = -1;
     }
   }

@@ -7,7 +7,7 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Live incidents: fallen boxes, a broken-down vehicle or a jammed belt. Traffic goes another way and a worker puts it right
 - Eighteen staff load trucks, unload, pick and check labels in step with the real parcels, and two more fix incidents
 - A best plan finder: set a goal, such as 98% on time at the lowest energy, and it searches 280 mixes of robots, forklifts and belt speed
-- Safety view: near misses between vehicles and people, as a floor heat map with the riskiest spots
+- Safety view: near misses between vehicles and people, as a floor heat map with the riskiest spots, and a before and after of slowing vehicles near people
 - Your own data: run the warehouse on an Excel or CSV list of parcels and truck departures, in the browser only
 - Cost in money: what the shift costs per hour and per parcel with your own prices, also in the plan comparison, the plan finder and the shift report
 - An autopilot that tests each response in simulated futures, asks first or acts alone, and checks its own results

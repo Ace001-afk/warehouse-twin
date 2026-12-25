@@ -21,7 +21,7 @@ export function makeWhatIf(A) {
   const mean = L => { const o = {}; for (const [k] of RESULTS) o[k] = L.reduce((a, r) => a + r[k], 0) / L.length; o.bins = L[0].bins.map((_, i) => L.reduce((a, r) => a + r.bins[i], 0) / L.length * 6); return o; };
   async function run() {
     finder.stop(); stop(); const my = ++token, seeds = [7, 23], part = [0, 0], plans = ['A', 'B'].map(s => ({ robots: P[s].robots, forklifts: P[s].forklifts })); $('#wrun').disabled = true; $('#wbar').hidden = false; const tell = i => x => { part[i] = x; $('#wbar i').style.width = (part[0] + part[1]) * 50 + '%'; $('#wrun').textContent = `Running ${Math.round((part[0] + part[1]) * 50)}%`; }; tell(0)(0);
-    try { const r = await Promise.all([one(P.A, seeds, tell(0)), one(P.B, seeds, tell(1))]); if (my !== token) return; R = r.map((L, i) => ({ ...mean(L), ...plans[i] })); results(); } catch (e) { console.error(e); $('#wsay').textContent = 'The comparison could not run. Try again.'; $('#wres').hidden = false; }
+    try { const r = await Promise.all([one({ ...P.A, careful: A.sim.careful }, seeds, tell(0)), one({ ...P.B, careful: A.sim.careful }, seeds, tell(1))]); if (my !== token) return; R = r.map((L, i) => ({ ...mean(L), ...plans[i] })); results(); } catch (e) { console.error(e); $('#wsay').textContent = 'The comparison could not run. Try again.'; $('#wres').hidden = false; }
     $('#wrun').disabled = false; $('#wbar').hidden = true; $('#wrun').textContent = 'Run again';
   }
   const least = m => typeof m === 'function' ? m() : m;

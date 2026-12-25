@@ -2,7 +2,8 @@
 // and floor can only be reserved while no other vehicle's reservation overlaps it, so vehicles cannot pass through each other.
 // Poses are for the point a vehicle turns about: the front axle of a forklift (it steers with its rear wheels), the middle of a robot.
 export const DIM = { Forklift: { f: 1.74, r: 1.65, w: .6, axle: .46 }, Robot: { f: .68, r: .68, w: .5, axle: 0 } }; // metres ahead of, behind and beside that point
-const DS = .1, ACC = 1.5, GAP = .6, SIDE = .15, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+export const ACC = 1.5; // metres a second squared, for speeding up and braking
+const DS = .1, GAP = .6, SIDE = .15, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Route {
   constructor(v) { this.kind = v.kind; this.D = DIM[v.kind]; this.x = v.x + Math.sin(v.h) * this.D.axle; this.z = v.z + Math.cos(v.h) * this.D.axle; this.h = v.h; this.s = 0; this.P = []; this.todo = []; this.group = 0; this.groups = 0; this.push(0, 1, {}); }
@@ -70,10 +71,11 @@ export function steering(v, dt) {
 }
 
 // Advance one vehicle. Returns the action to start when it reaches one.
-export function advance(v, dt, all, stops = []) {
+// top: the most it may drive right now, reached by braking and never by a sudden drop.
+export function advance(v, dt, all, stops = [], top = Infinity) {
   const P = v.path, last = P.length - 1, need = v.s + v.u * v.u / (2 * ACC) + .7;
   while (!v.down && v.b < last && P[v.b].s < need) { if (/charge|drop|back|stage/.test(P[v.b].act) && v.k < v.b) break; /* leave the way out to others until the job is done; beside a rack it must stay reserved */ let e = v.b + 1; while (e < last && P[e].hold) e++; if (!free(v, v.b + 1, e, all, stops)) { if (v.by.down || !v.by.path) v.want = null; else if (v.idle > 8 && P[v.b + 1].hold) v.want = [v.b + 1, e]; break; } v.b = e; v.want = null; }
-  const room = P[v.b].s - v.s, cap = Math.min(P[v.k].cap, Math.sqrt(2 * ACC * Math.max(0, room))); v.u = Math.min(cap, v.u + ACC * dt); if (room < .004) v.u = 0; v.idle = v.u > .02 ? 0 : v.idle + dt;
+  const room = P[v.b].s - v.s, cap = Math.min(P[v.k].cap, Math.sqrt(2 * ACC * Math.max(0, room))); v.u = Math.min(cap, v.u > top ? Math.max(top, v.u - ACC * dt) : Math.min(top, v.u + ACC * dt)); if (room < .004) v.u = 0; v.idle = v.u > .02 ? 0 : v.idle + dt;
   if (!steering(v, dt)) { v.u = v.v = 0; v.turning = false; return null; } // stand still until the wheels point the right way
   let s = room < .004 ? P[v.b].s : Math.min(v.s + Math.max(v.u, .1) * dt, P[v.b].s), hit = null;
   while (v.k < v.b && P[v.k + 1].s <= s + 1e-9) { v.k++; if (P[v.k].act) { hit = P[v.k]; s = hit.s; break; } }

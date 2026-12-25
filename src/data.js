@@ -30,7 +30,7 @@ export function makeData(A) {
   function stop() { worker?.terminate(); worker = null; $('#dday').disabled = false; $('#dbar').hidden = true; $('#dday').textContent = day ? 'Simulate it again' : 'Simulate the whole day'; }
   function whole() {
     stop(); $('#dday').disabled = true; $('#dbar').hidden = false; $('#dbar i').style.width = '0'; $('#dday').textContent = 'Simulating the day'; worker = new Worker('plan.js', { type: 'module' }); worker.postMessage({ feed: FEED }); worker.onerror = e => { console.error(e.message); stop(); $('#dres').hidden = false; $('#dtold').textContent = 'The day could not be simulated. Try again.'; $('#dlate').replaceChildren(); };
-    worker.onmessage = e => { if (e.data.part !== undefined) { $('#dbar i').style.width = e.data.part * 100 + '%'; $('#dday').textContent = `Simulating the day, ${Math.round(e.data.part * 100)}%`; return; } day = e.data.result; stop(); told(); }; worker.postMessage({ day: true });
+    worker.onmessage = e => { if (e.data.part !== undefined) { $('#dbar i').style.width = e.data.part * 100 + '%'; $('#dday').textContent = `Simulating the day, ${Math.round(e.data.part * 100)}%`; return; } day = e.data.result; stop(); told(); }; worker.postMessage({ day: true, careful: sim.careful });
   }
   function told() {
     const d = day, C = costs({ kwh: d.kwh, late: d.late, full: d.full, robots: sim.plans.robots, forklifts: sim.plans.forklifts }, A.money.prices, d.time / 600), worst = d.hours.reduce((a, h, i) => h.late > d.hours[a].late ? i : a, 0); $('#dres').hidden = false;
