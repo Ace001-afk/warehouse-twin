@@ -2,6 +2,7 @@
 import { Sim, SHIFT, useFeed } from './sim.js';
 import { FEED } from './feed.js';
 import { doJob } from './finder.js';
+import { JOBS } from './better.js';
 export const HOURS = 2, STEP = 1 / 20, T = HOURS * 600, BIN = 100; // 100 s is 10 displayed minutes
 export function runShift(seed, p, tell = () => {}) {
   const s = new Sim(seed, { robots: p.robots, forklifts: p.forklifts, volume: p.volume, belt: p.belt, dwell: p.dwell, careful: p.careful, sameDay: true, from: FEED?.peak }), bins = [], N = Math.round(T / STEP), stop = p.stop * 10; s.stepSafety = () => {}; let last = 0, wait = 0, seen = 0, most = 0;
@@ -23,4 +24,4 @@ export function runSafety(tell = () => {}, { seed = 7, careful = false } = {}) {
   const s = new Sim(seed, { sameDay: true, careful }), end = Math.min(SHIFT, FEED?.end ?? SHIFT), dt = 1 / 15; s.setRisk(true, true); for (let i = 1; s.t < end - .001; i++) { s.step(dt); if (i % 300 === 0) tell(s.t / end); if (i % 15 === 0) for (const q of s.slots) if (q.found && !q.fixing) s.fixPallet(q.i); }
   return { near: s.near, gentle: s.gentle, time: s.t, incidents: s.incN, loaded: s.made.loaded, late: s.made.late, pallets: s.made.picks + s.made.stored, kwh: s.used.vehicles + s.used.belts };
 }
-if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { if (e.data.feed) return useFeed(e.data.feed); if (e.data.safety) return postMessage({ result: runSafety(x => postMessage({ part: x }), e.data.safety) }); if (e.data.day) return postMessage({ result: runDay(x => postMessage({ part: x }), { careful: e.data.careful }) }); if (e.data.job) return postMessage({ id: e.data.id, result: doJob(e.data) }); const { plan, seeds } = e.data, R = seeds.map((s, i) => runShift(s, plan, x => postMessage({ part: (i + x) / seeds.length }))); postMessage({ result: R }); };
+if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { if (e.data.feed) return useFeed(e.data.feed); if (e.data.safety) return postMessage({ result: runSafety(x => postMessage({ part: x }), e.data.safety) }); if (e.data.day) return postMessage({ result: runDay(x => postMessage({ part: x }), { careful: e.data.careful }) }); if (e.data.job) return postMessage({ id: e.data.id, result: JOBS[e.data.job]?.(e.data) ?? doJob(e.data) }); const { plan, seeds } = e.data, R = seeds.map((s, i) => runShift(s, plan, x => postMessage({ part: (i + x) / seeds.length }))); postMessage({ result: R }); };
