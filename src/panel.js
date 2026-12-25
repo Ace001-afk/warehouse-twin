@@ -6,6 +6,7 @@ import { makeTimeline } from './timeline.js';
 import { makeWhatIf } from './whatif.js';
 import { makeMoney } from './money.js';
 import { makeData } from './data.js';
+import { makeSafety } from './safe.js';
 import { makeAsk } from './ask.js';
 import { makeOps } from './ops.js';
 import { makeReport } from './report.js';
@@ -57,7 +58,7 @@ export function makePanel(A) {
     if (warn && $('#alert').hidden) { $('#alert').hidden = false; hud.alert(); } $('#alert').hidden = !warn; if (warn) { set($('#alert span'), help ? `${sim.incidentText(help)}. ${ops.pilot.alone ? 'The autopilot is testing what helps.' : help.kind === 'belt' ? `${s.risk + s.late} parcels at risk or late.` : 'Traffic goes another way.'}` : `Belt stopped at the scanner. ${s.risk + s.late} parcels at risk or late.`); set($('#restart'), help ? 'Send worker' : 'Restart'); }
     set($('#jam'), stuck ? stuck.asked ? 'Worker on the way' : 'Send worker' : jam ? 'Restart belt' : 'Stop belt'); $('#jam').disabled = !!stuck?.asked; $('#risky').setAttribute('aria-pressed', sim.risky); const shut = sim.closed().length; $('#i-boxes').disabled = shut > 2; $('#i-robot').disabled = shut > 2 || sim.fleet.some(v => v.failing); $('#i-belt').disabled = !!sim.jam; $('#surge').setAttribute('aria-pressed', sim.surge);
     const L = sim.log.slice(0, 5), k = L.map(l => l.n).join(); if (k !== sig) { sig = k; $('#log').replaceChildren(...L.map(l => { const li = el('li'), t = el('time', '', A.clock(l.t)), p = l.ref && l.ref !== 'jam' ? el('button', 'link', l.text) : el('span', '', l.text); if (p.onclick !== undefined && l.ref) p.onclick = () => { const r = typeof l.ref === 'object' ? l.ref : sim.parcels.has(l.ref) ? { parcel: l.ref } : null; if (r) { sheet(false); A.select(r, true); } }; li.append(t, p); return li; })); }
-    chart(); draw(); time.update(); ops.update(tab);
+    chart(); draw(); time.update(); ops.update(tab); safe.update();
   }
   function info() {
     if (sel.inc) { const q = sim.incidents.find(q => q.n === sel.inc); if (!q) return null; const c = sim.crew[q.crew], held = ops.held(q); return { t: q.kind === 'belt' ? 'Jammed scanner' : q.kind === 'robot' ? `${sim.fleet[q.veh].id} broken down` : 'Fallen boxes', s: q.aisle < 0 ? 'Main belt, before the docks' : `Aisle ${sim.aisleName(q.aisle)}, closed`, act: q.asked ? null : ['Send worker', () => ops.sendWorker(q.n)], follow: true,
@@ -87,6 +88,6 @@ export function makePanel(A) {
   $('#track').onclick = () => { const p = sim.lines.main.find(p => p.s < 16 && !p.fault) || sim.lines.main[0] || sim.lines.in0[0]; if (p) { sheet(false); A.select({ parcel: p.id }, true); } };
   // The three tools that work on the whole shift
   const night = async m => { if (A.mode() !== m && !$('#light').disabled) await $('#light').onclick(); }, T = { ...A, sheet, light: night, option: v => $(`#colour [data-o=${v}]`).click(), money: makeMoney(A) }; T.data = makeData(T); $('#own').onclick = () => { sheet(false); whatif.close(); report.close(); T.data.open(); }; $('#cost').onclick = () => { T.data.close(); whatif.close(); report.close(); show('equipment'); if (!wide()) sheet(true); };
-  const time = makeTimeline(T), whatif = makeWhatIf(T), ops = makeOps({ ...T, option: A.option }), report = makeReport(T, ops), asker = makeAsk({ ...T, whatif, ops, report, trouble, tab: n => { show(n); if (!wide()) sheet(true); } }); $('#plans').onclick = () => { sheet(false); T.data.close(); report.close(); whatif.open(); }; $('#bestplan').onclick = () => { sheet(false); T.data.close(); report.close(); whatif.best(); }; $('#rw').onclick = () => { const on = document.body.classList.toggle('tl'); $('#rw').setAttribute('aria-pressed', on); A.resize(); time.update(); hud.marks(); };
-  return { init, update, card, sheet, ask: asker.ask, whatif, ops, report, trouble, data: T.data, escape: () => { T.data.close(); whatif.close(); report.close(); asker.close(); }, zone: t => set($('#zone'), t) };
+  const time = makeTimeline(T), whatif = makeWhatIf(T), ops = makeOps({ ...T, option: A.option }), report = makeReport(T, ops), safe = makeSafety({ ...T, ops, paint: () => A.option('heat', 'near') }), asker = makeAsk({ ...T, safe, whatif, ops, report, trouble, tab: n => { show(n); if (!wide()) sheet(true); } }); $('#safety').onclick = () => { T.data.close(); whatif.close(); report.close(); asker.close(); safe.open(); }; $('#plans').onclick = () => { sheet(false); T.data.close(); report.close(); whatif.open(); }; $('#bestplan').onclick = () => { sheet(false); T.data.close(); report.close(); whatif.best(); }; $('#rw').onclick = () => { const on = document.body.classList.toggle('tl'); $('#rw').setAttribute('aria-pressed', on); A.resize(); time.update(); hud.marks(); };
+  return { init, update, card, sheet, ask: asker.ask, whatif, ops, report, trouble, data: T.data, safety: safe, escape: () => { safe.close(); T.data.close(); whatif.close(); report.close(); asker.close(); }, zone: t => set($('#zone'), t) };
 }

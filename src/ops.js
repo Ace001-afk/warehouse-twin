@@ -2,29 +2,29 @@
 import * as THREE from 'three';
 import { makePilot } from './pilot.js';
 import { FEED } from './feed.js';
-import { DOCKS, AISLES, FACES, GRID, RACK_END, RACK_X, DISPLAY, KWH } from './sim.js';
+import { area, SERIOUS } from './safety.js';
+import { DOCKS, AISLES, GRID, RACK_X, DISPLAY, KWH } from './sim.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 const n0 = v => Math.round(v).toLocaleString('en'), plural = (n, w) => `${n0(n)} ${w}${Math.round(n) === 1 ? '' : 's'}`;
 export const HEAT = { go: ['Traffic', 'driving'], jam: ['Jams', 'stuck in queues'], wait: ['Waiting', 'robots standing still'] }, RAMP = ['#ffd98a', '#ff9a3d', '#f0503c', '#b3123a'];
 
-export function area(x, z) {
-  if (z > .8) return 'Pick station'; if (Math.abs(z + 1.5) < 2.4) return x < -20 ? 'South lane, west end' : x > 38 ? 'South lane, east end' : 'South lane'; if (x < -30) return 'Chargers'; if (x < RACK_X) return 'West lane'; if (x > RACK_END) return 'East lane';
-  let a = 0; AISLES.forEach((q, i) => { if (Math.abs(q - z) < Math.abs(AISLES[a] - z)) a = i; }); return `Aisle ${FACES[2 * a + 1]}/${FACES[2 * a + 2]}`;
-}
 // The areas with most of one kind of activity: name, displayed minutes, and the busiest spot in it.
 export function hotspots(sim, kind) {
   const H = sim.heat[kind], M = {}; for (let i = 0; i < H.length; i++) { if (H[i] < .05) continue; const x = GRID.x0 + (i % GRID.w + .5) * GRID.s, z = GRID.z0 + (Math.floor(i / GRID.w) + .5) * GRID.s, m = M[area(x, z)] ??= { sum: 0, top: 0 }; m.sum += H[i]; if (H[i] > m.top) Object.assign(m, { top: H[i], x, z }); }
   return Object.entries(M).map(([name, m]) => ({ name, min: m.sum * DISPLAY / 60, x: m.x, z: m.z })).filter(m => m.min >= .2).sort((a, b) => b.min - a.min);
 }
 
-export function makeHeat(scene, sim) {
+export function makeHeat(scene, sim, near) {
   const { w, h, s, x0, z0 } = GRID, N = w * h, data = new Uint8Array(N * 4), blur = new Float32Array(N), tex = new THREE.DataTexture(data, w, h); tex.magFilter = tex.minFilter = THREE.LinearFilter; const cols = RAMP.map(c => new THREE.Color(c));
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w * s, h * s).rotateX(-Math.PI / 2).translate(x0 + w * s / 2, .05, z0 + h * s / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: tex }, c: { value: cols }, box: { value: new THREE.Vector4(x0, z0, w * s, h * s) } },
     vertexShader: 'uniform vec4 box;varying vec2 u;void main(){vec4 p=modelMatrix*vec4(position,1.);u=(p.xz-box.xy)/box.zw;gl_Position=projectionMatrix*viewMatrix*p;}',
     fragmentShader: 'uniform sampler2D t;uniform vec3 c[4];varying vec2 u;void main(){float v=texture2D(t,u).r;if(v<.03)discard;float k=v*3.;vec3 q=k<1.?mix(c[0],c[1],k):k<2.?mix(c[1],c[2],k-1.):mix(c[2],c[3],k-2.);gl_FragColor=vec4(q*.85,smoothstep(.03,.22,v)*.86);}' }));
   m.visible = false; m.frustumCulled = false; m.renderOrder = 1; scene.add(m);
   return { mesh: m, update(kind) {
-    m.visible = !!kind; if (!kind) return; const H = sim.heat[kind]; let top = 0;
+    m.visible = !!kind; if (!kind) return; if (kind === 'near') { // each near miss is a soft spot about 3 m wide, a serious one twice as strong
+      blur.fill(0); for (const q of near()) { const w0 = q.gap < SERIOUS ? 2 : 1, X = (q.x - x0) / s - .5, Z = (q.z - z0) / s - .5; for (let j = Math.max(0, Math.floor(Z - 4)); j <= Math.min(h - 1, Z + 5); j++) for (let i = Math.max(0, Math.floor(X - 4)); i <= Math.min(w - 1, X + 5); i++) blur[j * w + i] += w0 * Math.exp(-((i - X) ** 2 + (j - Z) ** 2) / 2.4); }
+      let top = 3; for (const v of blur) top = Math.max(top, v); for (let i = 0; i < N; i++) data[i * 4] = Math.min(255, Math.sqrt(blur[i] / top) * 255 * (blur[i] > .04)); tex.needsUpdate = true; return;
+    } const H = sim.heat[kind]; let top = 0;
     for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) { let a = 0, b = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const X = x + i, Z = z + j; if (X < 0 || Z < 0 || X >= w || Z >= h) continue; const k = (i ? 1 : 2) * (j ? 1 : 2); a += H[Z * w + X] * k; b += k; } blur[z * w + x] = a / b; }
     const S = Float32Array.from(blur).sort(); top = Math.max(kind === 'go' ? 3 : 1.5, kind === 'go' ? S[Math.floor(N * .985)] : S[N - 5]); for (let i = 0; i < N; i++) data[i * 4] = Math.min(255, Math.sqrt(blur[i] / top) * 255); tex.needsUpdate = true;
   } };
@@ -35,7 +35,7 @@ export function makeOps(A) {
   // ---- heatmaps
   function heat(k) {
     if (k === kind) return; if (!kind) level = document.querySelector('#levels [aria-pressed=true]').dataset.o; const was = kind; kind = k; document.querySelectorAll('#floor button').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === k)); A.option('heat', k);
-    $(`#levels [data-o="${k ? 0 : level}"]`).click(); $('#heatbox').hidden = !k; if (k && !was) A.above(); if (k) spots();
+    $(`#levels [data-o="${k ? 0 : level}"]`).click(); $('#heatbox').hidden = !k || k === 'near'; if (k && !was) A.above(); if (k && k !== 'near') spots();
   }
   function spots() {
     const L = hotspots(sim, kind); $('#heatramp').style.background = `linear-gradient(90deg,${RAMP.join()})`;
@@ -106,6 +106,6 @@ export function makeOps(A) {
   const pilot = makePilot(A, { open, service, leftText, redraw: () => draw(), get result() { return P; } }); let incs = 0;
   return { heat, pilot, sendWorker, held, get kind() { return kind; }, open, apply, energy, charging, service, leftText, get result() { return P; }, update(tab) {
     if (past.isLive && !failed && !busy && (sim.t - asked >= 60 || !P || performance.now() > due)) look(); if (sim.t < asked) asked = sim.t;
-    if (sim.incN !== incs) { incs = sim.incN; due = Math.min(due, performance.now() + 300); } pilot.update(); draw(); if (tab === 'equipment') gear(); if (kind && beat++ % 5 === 0) spots(); if (past.isLive && sim.shiftEnd > ended) { ended = sim.shiftEnd; hud.toast('The shift has ended. Its report is ready: choose Shift report.'); }
+    if (sim.incN !== incs) { incs = sim.incN; due = Math.min(due, performance.now() + 300); } pilot.update(); draw(); if (tab === 'equipment') gear(); if (kind && kind !== 'near' && beat++ % 5 === 0) spots(); if (past.isLive && sim.shiftEnd > ended) { ended = sim.shiftEnd; hud.toast('The shift has ended. Its report is ready: choose Shift report.'); }
   } };
 }

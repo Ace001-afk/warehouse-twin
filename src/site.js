@@ -257,7 +257,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); if (cam.orbit) hud.g
 const fwd = $('#fwd'); fwd.onpointerdown = e => { e.preventDefault(); if (cam.orbit) { const c = camera.position; release(); if (c.y > 9) return view('sorting'); } if (cam.fixed) release(); keys.touch = 1; }; fwd.onpointerup = fwd.onpointercancel = fwd.onpointerleave = () => { keys.touch = 0; };
 
 // ---------- frame ----------
-const tv = makeCCTV(renderer, scene, sim, lite), overlay = makeOverlay(scene, sim), heat = makeHeat(scene, sim), routes = makeRoutes(scene); let pods = null, map = null;
+const tv = makeCCTV(renderer, scene, sim, lite), overlay = makeOverlay(scene, sim), heat = makeHeat(scene, sim, () => panel.safety.list()), routes = makeRoutes(scene); let pods = null, map = null;
 const steel = [];
 function option(k, v) { opt[k] = v; restock = true; for (const o of steel) o.visible = opt.color === 'goods' || opt.level < 0; overlay.update(opt.color, opt.level); heat.update(opt.heat); }
 function above() { tvOff(); select(null); press(null); mixIn(1.8); cam.fixed = null; cam.orbit = { c: V(8, 0, -20), az: .0, el: 1.16, d: innerWidth < innerHeight ? 150 : 100 }; }
@@ -270,7 +270,7 @@ const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: { value
   void main(){vec3 c=texture2D(tDiffuse,u).rgb;c=mix(c,c*c*(3.-2.*c),.6);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.10);vec2 d=u-.5;c*=(1.-dot(d,d)*.30)*dim;
   float n=fract(sin(dot(gl_FragCoord.xy+t,vec2(12.9898,78.233)))*43758.5453)-.5;gl_FragColor=vec4(c+n*.012,1.);}` }); composer.addPass(grade);
 function size() { const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer.setPixelRatio(ratio); composer.setSize(w, h); const f = frameOf(); tv.layout(w, h, f.l, f.t, f.b, f.r); lens(); }
-function lens() { const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight; const f = frameOf(); camera.aspect = w / h; camera.fov = w / h < 1 ? 70 : 54; if (wide()) camera.setViewOffset(w, h, (f.r - f.l) / 2, (f.b - f.t) / 2, w, h); else if (h > w && (!$('#card').hidden || !$('#answer').hidden)) camera.setViewOffset(w, h, 0, h * .17, w, h); else camera.clearViewOffset(); camera.updateProjectionMatrix(); }
+function lens() { const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight; const f = frameOf(); camera.aspect = w / h; camera.fov = w / h < 1 ? 70 : 54; if (wide()) camera.setViewOffset(w, h, (f.r - f.l) / 2, (f.b - f.t) / 2, w, h); else if (h > w && (!$('#card').hidden || !$('#answer').hidden || !$('#safe').hidden)) camera.setViewOffset(w, h, 0, h * .17, w, h); else camera.clearViewOffset(); camera.updateProjectionMatrix(); }
 addEventListener('resize', size); let t0 = 0, slow = 0, last = 0, acc = 0, frames = 0, ui = 1, hb = 0; const perf = { fps: 0, tris: 0, calls: 0 };
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); stepFleet(dt, now); stepParcels(dt * past.speed, now); people.step(dt, now); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);

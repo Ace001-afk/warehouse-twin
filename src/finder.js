@@ -10,10 +10,10 @@ const STEP = 1 / 20, R = [6, 9, 12, 15, 19], F = [3, 5, 7], PACE = [20, 40, 62],
 
 const JOBS = {
   fleet({ robots, forklifts }) { // one displayed hour of vehicles, with no parcels
-    const s = new Sim(11, { robots, forklifts, volume: 1e-6, sameDay: true }); s.stepStaff = () => {}; for (let i = 0; i < 600 / STEP; i++) { s.step(STEP); if (i % 20 === 0) for (const q of s.slots) if (q.found && !q.fixing) s.fixPallet(q.i); } return { picks: s.made.picks, stored: s.made.stored, kwh: s.used.vehicles };
+    const s = new Sim(11, { robots, forklifts, volume: 1e-6, sameDay: true }); s.stepSafety = s.stepStaff = () => {}; for (let i = 0; i < 600 / STEP; i++) { s.step(STEP); if (i % 20 === 0) for (const q of s.slots) if (q.found && !q.fixing) s.fixPallet(q.i); } return { picks: s.made.picks, stored: s.made.stored, kwh: s.used.vehicles };
   },
   belts({ belt, pace, volume, seed }) { // two displayed hours of belts and trucks, with pallets arriving at a steady pace
-    const s = new Sim(seed, { robots: 0, forklifts: 0, belt, volume, sameDay: true, from: FEED?.peak }); let due = 0; s.fleet = []; s.ground = []; s.stepStaff = () => {}; s.stepFleet = dt => { if (s.t > 60) due += dt * pace / 600; if (due >= 1) { due--; s.pickQueue = Math.min(8, s.pickQueue + 2); } }; for (let i = 0; i < 1200 / STEP; i++) s.step(STEP);
+    const s = new Sim(seed, { robots: 0, forklifts: 0, belt, volume, sameDay: true, from: FEED?.peak }); let due = 0; s.fleet = []; s.ground = []; s.stepSafety = s.stepStaff = () => {}; s.stepFleet = dt => { if (s.t > 60) due += dt * pace / 600; if (due >= 1) { due--; s.pickQueue = Math.min(8, s.pickQueue + 2); } }; for (let i = 0; i < 1200 / STEP; i++) s.step(STEP);
     return { onTime: 1 - s.made.late / Math.max(1, s.made.loaded), late: s.made.late / 2, full: s.made.full / 2, kwh: s.used.belts / 2 };
   },
   shift({ plan, seed }) { return runShift(seed, plan); },
