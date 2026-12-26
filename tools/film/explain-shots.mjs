@@ -2,9 +2,12 @@
 // cam: orb = [time, {x,z,az,el,d}] around a point, path = [time, position, look at], of = [time, {az,el,d}] around what is selected.
 // pre runs before the clip in real time, at runs inside it. ui: '' hides the interface.
 export const FPS = 60, W = 1280, H = 720, LEAD = 1, GAP = .9, FADE = .35, TAIL = 4.2;
-export const VOICE = [15.456, 7.872, 9.648, 10.32, 6.864, 7.248, 12.504, 11.472, 6.864, 6.504, 9.792, 7.272, 10.272, 8.28, 7.08, 13.896];
+export const NAMES = ['01', 's1', 's2', ...Array.from({ length: 15 }, (_, i) => String(i + 2).padStart(2, '0'))]; // the recorded lines, in the order they are heard
+export const VOICE = [16, 16, 14, 7.872, 9.648, 10.32, 6.864, 7.248, 12.504, 11.472, 6.864, 6.504, 9.792, 7.272, 10.272, 8.28, 7.08, 13.896];
 export const WORDS = [
-  'Welcome to the Halden warehouse. This is a digital twin: a working copy of a warehouse that you can explore and test. Everything here is simulated, so you can try anything. Let me show you around.',
+  'Welcome to the Halden warehouse. This is a digital twin: a live copy of a warehouse, built to run on real-time sensor data. This demo uses simulated data, so you can try anything. Let me show you around.',
+  'The heart of this project is real-time sensor data. Every second, each vehicle reports its position, speed, battery and load. Each belt motor reports its speed and temperature. The twin follows those messages, live.',
+  'If a robot loses its signal, the twin shows where it was last seen. If a belt motor stops, you get an alert. In this demo the sensors are pretend. Real devices can take their place.',
   'These numbers show how the shift is going: parcels on time, parcels per hour, and how full the storage is.',
   'Over three thousand pallet places fill these aisles. Robots and forklifts bring pallets in and out, while drones check the labels.',
   'Parcels arrive on these belts. A scanner reads each label and sends the parcel to the right dock. Tap any parcel to follow its journey.',
@@ -31,6 +34,16 @@ export const STOPS = [
     { at0: 9.15, warm: 500, pre: `const P=twin.pods;for(let i=0;i<9000;i++){const b=P.bots[1];if(b.ph===4&&Math.abs(b.z-b.desk)<4.6)break;P.step(.05)}`, cam: { path: [[0, [-33.9, 1.8, -21.0], [-32.3, .8, -28]], [1, [-34.0, 1.55, -22.0], [-32.2, .8, -27]]] } },
     { at0: 11.4, warm: 890, ui: 'all', pre: side('', true) + `twin.view('cctv');Object.defineProperty(twin.tv,'fresh',{get:()=>true,set(){}});for(const q of twin.tv.list)q.rt.setSize(1600,900)` },
     { at0: 13.6, warm: 340, ui: 'all', cam: over({ az: .62, el: .74, d: 146 }, { az: .56, el: .74, d: 134 }) },
+  ],
+  [ // live sensors: the heart of the project
+    { at0: -.45, warm: 345, ui: 'all', pre: side('tools') + `$('#sensors').click()`, settle: 200, cam: over({ az: .56, el: .74, d: 134 }, { az: .44, el: .7, d: 122 }), zoom: [[.3, 1], [1.7, 1.5, 1240, 180], [6, 1.5, 1240, 180]], cursor: [[0, [800, 420]], [1.5, '#x-demo'], [4.5, '#x-demo']], clicks: [1.75], at: [[1.75, `$('#x-demo').click()`]] },
+    { at0: 4.4, warm: 350, ui: 'all', pre: side('', false) + find(`v.kind==='Robot'&&v.carry&&!v.act&&v.u>1.2&&Math.abs(v.z+1.5)<.1&&v.x>12&&v.x<36&&v.battery>40`) + `twin.sensing.start('demo');twin.select({veh:F.k},true)`, settle: 170, cam: { of: [[0, { az: .7, el: .34, d: 7 }], [1, { az: .4, el: .28, d: 5.8 }]] } },
+    { at0: 9.7, warm: 470, ui: 'all', pre: side('tools') + `$('#sensors').click();twin.view('sorting');twin.sensing.start('demo');$('#t-sense details').open=true`, settle: 260, app: true, at: [[-9, `$('#side').scrollTop=9999`]], zoom: [[.2, 1], [1.5, 1.4, 1240, 560], [7, 1.4, 1240, 560]] },
+  ],
+  [ // a lost signal, a stopped motor, and real devices
+    { at0: -.45, warm: 520, ui: 'all', pre: side('', false) + find(`v.kind==='Robot'&&v.carry&&!v.act&&v.u>1.2&&v.z<-8&&v.x>-6&&v.x<16&&v.battery>40&&!sim.ground.some(o=>o!==v&&Math.abs(o.z-v.z)<3&&Math.abs(o.x-v.x)<16)`) + `twin.sensing.start('demo');twin.select({veh:F.k},true);{const f=twin.sensing.step;let n=0;twin.sensing.step=(a,b)=>{if(++n===106)twin.sensing.P.cut.add(sim.fleet[F.k].id);f(a,b)}}`, settle: 200, cam: { of: [[0, { az: .6, el: .34, d: 7 }], [1, { az: .35, el: .3, d: 5.6 }]] } },
+    { at0: 4.2, warm: 90, ui: 'all', pre: side('alerts') + `for(let i=0;i<20000&&sim.faults().some(f=>f.sev==='late');i++)sim.step(1/30);twin.view('sorting');twin.sensing.start('demo')`, settle: 200, app: true, at: [[.15, `twin.sensing.P.stopped.add('M-01')`]], zoom: [[.5, 1], [1.7, 1.45, 1240, 160], [6, 1.45, 1240, 160]] },
+    { at0: 7.7, warm: 600, ui: 'all', pre: side('tools') + `$('#sensors').click();twin.sensing.start('demo');[...document.querySelectorAll('#t-sense details')].at(-1).open=true`, settle: 200, cam: over({ az: .5, el: .72, d: 128 }, { az: .36, el: .68, d: 114 }), at: [[-9, `$('#side').scrollTop=9999`]], zoom: [[2, 1], [3.6, 1.45, 1240, 640], [7, 1.45, 1240, 640]], cursor: [[1.6, [760, 420]], [3.8, '#x-url'], [4.4, '#x-url'], [5.4, '#x-form .solid']] },
   ],
   [ { at0: -.45, warm: 342.3, ui: 'all', cam: over({ az: .56, el: .74, d: 134 }, { az: .38, el: .7, d: 122 }), zoom: [[.6, 1], [1.8, 1.55, 420, 30], [4.6, 1.55, 420, 30], [5.6, 1]], cursor: [[4.7, [800, 520]], [5.75, '#tcharts'], [7, '#tcharts']], clicks: [6.0], at: [[6.0, `$('#tcharts').click()`]] } ],
   [ // storage
@@ -90,6 +103,6 @@ export const STOPS = [
   ],
 ];
 let t = LEAD; export const START = VOICE.map(d => { const a = t; t += d + GAP; return a; });
-export const CLIPS = STOPS.flatMap((L, i) => L.map((c, k) => ({ ...c, id: String(i + 1).padStart(2, '0') + 'abcdef'[k], from: START[i] + c.at0 })));
-CLIPS.forEach((c, i) => { c.end = CLIPS[i + 1]?.from ?? START[15] + VOICE[15] + TAIL; c.dur = c.end - c.from; c.u0 = Math.min(c.at0, 0); }); // u0: where the clip's own clock starts. Only a line's first clip starts before the voice.
+export const CLIPS = STOPS.flatMap((L, i) => L.map((c, k) => ({ ...c, id: NAMES[i] + 'abcdef'[k], from: START[i] + c.at0 })));
+CLIPS.forEach((c, i) => { c.end = CLIPS[i + 1]?.from ?? START.at(-1) + VOICE.at(-1) + TAIL; c.dur = c.end - c.from; c.u0 = Math.min(c.at0, 0); }); // u0: where the clip's own clock starts. Only a line's first clip starts before the voice.
 export const DUR = CLIPS.at(-1).end;
