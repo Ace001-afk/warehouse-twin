@@ -7,3 +7,5 @@ demo/
 __pycache__/
 *.pyc
 *.blend1
+film-frames/
+warehouse-linkedin-4k.*
