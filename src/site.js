@@ -24,6 +24,7 @@ import { makeBench } from './bench.js';
 import { PROPS } from './props.js';
 import { makeExits } from './exits.js';
 import { makeOutside } from './outside.js';
+import { makeTour } from './tour.js';
 import { BELT, SPOT } from './returns.js';
 import { makeOverlay, makeRoutes, makeDrone, makePods, makeCCTV, makeMap } from './extras.js';
 
@@ -320,7 +321,8 @@ async function start() {
   for (const [n, x, z, a, w, d] of PROPS) { if (!P[n]) continue; const g = new THREE.Group(); for (const q of live(P[n].hi)) g.add(new THREE.Mesh(q.geo, q.mat)); g.add(blob(w, d)); g.position.set(x, 0, z); g.rotation.y = a; scene.add(g); }
   buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite, camera, crew); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); exits = makeExits(scene, look, sim, blobMat, lite, camera, crew); outside = makeOutside(scene, look, sim, air, lite, camera); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
   for (const x of [-46, -20, 6, 32, 58]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.3, .03, .6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 13, 9) })); m.position.set(x, 7.33, 52.6); heads.add(m); } scene.add(heads);
-  loaded(.95, 'Turning on the lights'); await shown(300); await look.setMode('day'); renderer.toneMappingExposure = EXPO.day; lamps('day'); size(); view('overview'); cam.mix = null; stepCam(0); panel.init(); hud.addTags(AREAS, project); renderer.compile(scene, camera); tv.draw(c => placeRacks(c, true), true); restock = true; loaded(1, 'Ready'); await shown(); requestAnimationFrame(t => { t0 = last = t; hud.intro(cam.orbit); frame(t); });
-  window.twin = { hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };
+  const tour = makeTour({ sim, past, hud, panel, view, goTo, goAt, select, cam, still }); $('#tours2').onclick = () => tour.begin();
+  loaded(.95, 'Turning on the lights'); await shown(300); await look.setMode('day'); renderer.toneMappingExposure = EXPO.day; lamps('day'); size(); view('overview'); cam.mix = null; stepCam(0); panel.init(); hud.addTags(AREAS, project); renderer.compile(scene, camera); tv.draw(c => placeRacks(c, true), true); restock = true; loaded(1, 'Ready'); await shown(); requestAnimationFrame(t => { t0 = last = t; hud.intro(cam.orbit); frame(t); setTimeout(tour.invite, still ? 0 : 3200); });
+  window.twin = { tour, hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };
 }
 start().catch(e => { console.error(e); failed('The 3D scene could not load. Reload the page, or try a browser with WebGL 2 turned on.'); });
