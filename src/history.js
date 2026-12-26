@@ -1,7 +1,7 @@
 // Remembers the shift. The simulation is exact: the same steps and the same actions always give the same result. So it is enough to keep a small
 // snapshot every few seconds plus every step and action in between, and any moment can be rebuilt precisely as it happened.
 import { Sim, DISPLAY } from './sim.js';
-const EVERY = 5, FINE = 600, ACTIONS = ['setJam', 'setSurge', 'hold', 'dispatch', 'relabel', 'misplace', 'fixPallet', 'charge', 'extend', 'setBelt', 'setSmart', 'service', 'incident', 'send', 'setRisk', 'setCare', 'setTimes', 'setCheckers', 'setRush', 'startDrill', 'endDrill', 'setRoad'];
+const EVERY = 5, FINE = 600, ACTIONS = ['setJam', 'setSurge', 'hold', 'dispatch', 'relabel', 'misplace', 'fixPallet', 'charge', 'extend', 'setBelt', 'setSmart', 'service', 'incident', 'send', 'setRisk', 'setCare', 'setTimes', 'setCheckers', 'setRush', 'startDrill', 'endDrill', 'setRoad', 'setLine'];
 
 export function makeHistory(sim) {
   let log = [], acts = [], keys = [], marks = [], curve = [], live = true, at = 0, doing = false, target = 0, speed = 1, playing = true, nextCurve = 0, endT = 0; const out = { follow: null, blocked() {}, restored() {}, changed() {}, acted() {} }; let era = 0;

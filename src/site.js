@@ -14,6 +14,7 @@ import { clockAt } from './live.js';
 import { loaded, shown, failed } from './loading.js';
 import { ahead } from './traffic.js';
 import { makeLook, SITE, HOLE } from './look.js';
+import { makeSensing } from './sense.js';
 import { makePanel } from './panel.js';
 import { makeHud, frameOf, wide } from './hud.js';
 import { makeHistory } from './history.js';
@@ -32,7 +33,7 @@ const canvas = $('#view'), renderer = new THREE.WebGLRenderer({ canvas, antialia
 let ratio = Math.min(devicePixelRatio, lite ? 1.5 : 2); renderer.toneMapping = THREE.AgXToneMapping;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(54, 1, .08, 1200), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const total = lite ? 51 : 61; let done = 0; const tick = () => { done++; if (done <= total) loaded(done / total * .9, 'Loading racks, trucks and goods'); }; // how many files there are to load; the last tenth is for building the scene
-const look = makeLook(renderer, lite, tick), sim = new Sim(7), past = makeHistory(sim), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const look = makeLook(renderer, lite, tick), sim = new Sim(7), past = makeHistory(sim), sensing = makeSensing(sim, past), seen = sensing.seen, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 for (let i = live ? Math.round(clockAt(live.S.feed, Date.now()) * 30) : 2700; i > 0; i--) sim.step(1 / 30); // open on a working shift, not an empty building
 if (!live) sim.setRisk(true, true); // no made-up incidents between real parcels
 sim.log.length = Math.min(sim.log.length, 6);
@@ -70,11 +71,11 @@ function buildRacks() {
 const lastCam = V(1e9, 0, 0), lastDir = V(0, 0, 0), dirNow = V(0, 0, 0), frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere();
 let restock = true; const opt = { color: 'goods', level: -1, routes: false, heat: '' };
 function placeRacks(camera, force) {
-  camera.getWorldDirection(dirNow); if (!force && !restock && !sim.dirtySlots.size && camera.position.distanceTo(lastCam) < .6 && dirNow.dot(lastDir) > .9995) return; lastCam.copy(camera.position); lastDir.copy(dirNow); sim.dirtySlots.clear(); restock = force;
+  if (sensing.moved) { restock = true; sensing.moved = false; } camera.getWorldDirection(dirNow); if (!force && !restock && !sim.dirtySlots.size && camera.position.distanceTo(lastCam) < .6 && dirNow.dot(lastDir) > .9995) return; lastCam.copy(camera.position); lastDir.copy(dirNow); sim.dirtySlots.clear(); restock = force;
   frustum.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); for (const r of racks) r.n = 0; const near = (lite ? 7 : 15) ** 2;
   for (const s of sim.slots) {
-    if (!s.full || opt.color !== 'goods' || (opt.level >= 0 && s.l !== opt.level)) continue; ball.center.set(s.x, s.y + .5, s.z); ball.radius = 1.9; if (!frustum.intersectsSphere(ball)) continue;
-    const d = ball.center.distanceToSquared(camera.position), r = racks[variant(s.load) * 2 + (d < near ? 0 : 1)]; if (r.n >= r.cap) continue;
+    const load = sensing.hold.size && sensing.hold.has(s.i) ? sensing.hold.get(s.i) : s.full ? s.load : null; if (load === null || opt.color !== 'goods' || (opt.level >= 0 && s.l !== opt.level)) continue; ball.center.set(s.x, s.y + .5, s.z); ball.radius = 1.9; if (!frustum.intersectsSphere(ball)) continue;
+    const d = ball.center.distanceToSquared(camera.position), r = racks[variant(load) * 2 + (d < near ? 0 : 1)]; if (r.n >= r.cap) continue;
     tmp.position.set(s.x + jig(s.i) * .05, s.l * 1.75 + .012, s.z + jig(s.i + 9) * .04); tmp.rotation.set(0, yawOf(s) + jig(s.i + 5) * .035, 0); tmp.updateMatrix(); tmp.matrix.toArray(r.matrix.array, r.n * 16); r.slot.array[r.n++] = s.i;
   }
   for (const r of racks) { r.matrix.needsUpdate = r.slot.needsUpdate = true; for (const m of r.meshes) { m.count = r.n; m.visible = r.n > 0; } }
@@ -125,11 +126,11 @@ function buildFleet(fork, amr, truck) {
   for (const t of sim.trucks) { const m = truck.clone(), root = new THREE.Group(); root.add(m); const s = blob(2.5, 11.6); s.position.set(0, .012, -5.7); root.add(s); scene.add(root); trucks.push({ t, root, doors: root.getObjectByName('doors') }); }
   for (const c of [stage, station, back]) { scene.add(c.g); c.g.add(new THREE.Group()); c.shadow = blob(1.05, 1.2); scene.add(c.shadow); }
 }
-const wp = V(0, 0, 0), due = act => { let b = null, near = 1e9; for (const { v } of fleet) { if (v.next === undefined || v.carry) continue; const d = v.act === act ? 0 : ahead(v, act); if (d >= 0 && d < near) { near = d; b = v; } } return b; };
+const wp = V(0, 0, 0), due = act => { let b = null, near = 1e9; for (const { v } of fleet) { const s = seen(v.i); if (v.next === undefined || s.carry) continue; const d = v.act === act || (s !== v && v.carry && v.cargo === v.next && (v.kind === 'Forklift') === (act === 'stage')) ? 0 : ahead(v, act); if (d >= 0 && d < near) { near = d; b = v; } } return b; };
 function stepFleet(dt, now) {
-  for (const { v, d } of drones) d.step(v, dt, now);
+  for (const { v, d } of drones) d.step(seen(v.i), dt, now);
   for (const o of fleet) {
-    const { v, root, c } = o; root.position.set(v.x, 0, v.z); root.rotation.y = v.h + Math.PI; c.g.visible = c.shadow.visible = v.carry; if (v.carry) c.set(v.cargo);
+    const { root, c } = o, v = seen(o.v.i); root.position.set(v.x, 0, v.z); root.rotation.y = v.h + Math.PI; c.g.visible = c.shadow.visible = v.carry; if (v.carry) c.set(v.cargo);
     const r = smooth(v.reach);
     if (o.P) {
       const P = o.P, y = v.lift + .05; P.carriage.position.y = y;
@@ -199,8 +200,8 @@ const where = s => { // focus point and box of a selection
   if (s.ret) { const q = sim.back?.items.find(q => q.id === s.ret); if (!q) return null; if (q.at === 'robot') { const v = sim.fleet.find(v => v.bring?.includes(q.id)); return v ? where({ veh: v.i }) : null; } if (q.at === 'done') return q.slot === undefined ? null : { ...where({ slot: q.slot }), far: false }; const b = box(q).map(n => n * .8); return { p: V(q.view?.x ?? q.x, (q.view?.y ?? q.y) + b[2] / 2, q.view?.z ?? q.z), b: [b[0] + .05, b[2] + .05, b[1] + .05], ry: q.view?.ry ?? 0, h: 0 }; }
   if (s.who !== undefined) { const p = sim.people[s.who]; return { p: V(p.x, .95 + (p.y || 0), p.z), b: [.72, 1.9, .72], ry: p.h, h: p.base ?? p.h }; }
   if (s.slot !== undefined) { const q = sim.slots[s.slot]; return { p: V(q.x, q.l * 1.75 + .78, q.z), b: [1.27, 1.56, 1.06], ry: 0, h: q.f % 2 ? 0 : Math.PI }; }
-  if (s.veh !== undefined && sim.fleet[s.veh].kind === 'Drone') { const v = sim.fleet[s.veh]; return { p: V(v.x, v.y, v.z), b: [1.15, .34, 1.15], ry: v.h, h: v.h }; }
-  if (s.veh !== undefined) { const v = sim.fleet[s.veh], f = v.kind === 'Forklift'; return { p: V(v.x + (f ? Math.sin(v.h) * .5 : 0), f ? 1.1 : .5, v.z + (f ? Math.cos(v.h) * .5 : 0)), b: f ? [1.3, 2.3, 3.6] : [.95, v.carry ? 1.7 : .4, 1.35], ry: v.h, h: v.base ?? v.h }; }
+  if (s.veh !== undefined && sim.fleet[s.veh].kind === 'Drone') { const v = seen(s.veh); return { p: V(v.x, v.y, v.z), b: [1.15, .34, 1.15], ry: v.h, h: v.h }; }
+  if (s.veh !== undefined) { const v = seen(s.veh), f = v.kind === 'Forklift'; return { p: V(v.x + (f ? Math.sin(v.h) * .5 : 0), f ? 1.1 : .5, v.z + (f ? Math.cos(v.h) * .5 : 0)), b: f ? [1.3, 2.3, 3.6] : [.95, v.carry ? 1.7 : .4, 1.35], ry: v.h, h: v.base ?? v.h }; }
   const t = sim.trucks[s.dock], p = sim.pose(t); return { p: V(p.x + Math.sin(p.ry) * 5.6, .8, p.z + Math.cos(p.ry) * 5.6), b: [2.6, 4, 11.6], ry: p.ry, h: p.ry, truck: t.state !== 'docked' };
 };
 const ray = new THREE.Raycaster(), rb = new THREE.Box3(), ro = new THREE.Ray(), im = new THREE.Matrix4(), hit = V(0, 0, 0);
@@ -220,6 +221,7 @@ function highlight(L, to) { // light the results and bring them all into view
 }
 // After a jump in time every drawn thing takes its state from the rebuilt simulation.
 past.restored = () => {
+  sensing.restart();
   for (const o of fleet) { o.v = sim.fleet[o.v.i]; o.was = null; const at = o.v.slot ?? sim.slots[o.v.from]; o.rel = o.v.carry && at ? yawOf(at) - Math.PI / 2 : 0; } for (const d of drones) d.v = sim.fleet[d.v.i]; for (const k of trucks) k.t = sim.trucks[k.t.i]; restock = true;
   for (const p of sim.parcels.values()) p.view = p.state === 'belt' ? { x: p.x, z: p.z, ry: p.ry, k: 1, on: p.line } : { x: p.x, z: p.z, k: 1, in: 1 };
 };
@@ -270,7 +272,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); if (cam.orbit) hud.g
 const fwd = $('#fwd'); fwd.onpointerdown = e => { e.preventDefault(); if (cam.orbit) { const c = camera.position; release(); if (c.y > 9) return view('sorting'); } if (cam.fixed) release(); keys.touch = 1; }; fwd.onpointerup = fwd.onpointercancel = fwd.onpointerleave = () => { keys.touch = 0; };
 
 // ---------- frame ----------
-const tv = makeCCTV(renderer, scene, sim, lite), overlay = makeOverlay(scene, sim), heat = makeHeat(scene, sim, () => panel.safety.list()), routes = makeRoutes(scene); let pods = null, map = null;
+const tv = makeCCTV(renderer, scene, sim, lite, seen), overlay = makeOverlay(scene, sim), heat = makeHeat(scene, sim, () => panel.safety.list()), routes = makeRoutes(scene); let pods = null, map = null;
 const steel = [];
 function option(k, v) { opt[k] = v; restock = true; for (const o of steel) o.visible = opt.color === 'goods' || opt.level < 0; overlay.update(opt.color, opt.level); heat.update(opt.heat); }
 function above(all) { tvOff(); select(null); press(null); mixIn(1.8); cam.fixed = null; cam.orbit = { c: V(all ? 11 : 8, 0, all ? -14 : -20), az: .0, el: 1.16, d: (innerWidth < innerHeight ? 150 : 100) * (all ? 1.2 : 1) }; }
@@ -286,7 +288,7 @@ function size() { const w = canvas.parentElement.clientWidth, h = canvas.parentE
 function lens() { const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight; const f = frameOf(); camera.aspect = w / h; camera.fov = w / h < 1 ? 70 : 54; if (wide()) camera.setViewOffset(w, h, (f.r - f.l) / 2, (f.b - f.t) / 2, w, h); else if (h > w && (!$('#card').hidden || !$('#answer').hidden || !$('#safe').hidden)) camera.setViewOffset(w, h, 0, h * .17, w, h); else camera.clearViewOffset(); camera.updateProjectionMatrix(); }
 addEventListener('resize', size); let t0 = 0, slow = 0, last = 0, acc = 0, frames = 0, ui = 1, hb = 0; const perf = { fps: 0, tris: 0, calls: 0 };
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); const pace = past.pace; stepFleet(dt, now); stepParcels(dt * past.speed * pace, now); people.step(dt * pace, now); exits.step(dt, now, still); outside.step(dt * (past.playing || past.isLive ? 1 : 0) || 0, still, cam.orbit?.c); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt * pace : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);
+  const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); sensing.step(now, dt); const pace = past.pace; stepFleet(dt, now); stepParcels(dt * past.speed * pace, now); people.step(dt * pace, now); exits.step(dt, now, still); outside.step(dt * (past.playing || past.isLive ? 1 : 0) || 0, still, cam.orbit?.c); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt * pace : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);
   if (acc > 1500) { perf.fps = Math.round(frames / acc * 1000); slow = perf.fps < 32 && now - t0 > 6000 && !document.hidden ? slow + 1 : 0; if (slow > 1 && ratio > .8) { ratio = Math.max(.8, ratio * .8); size(); slow = 0; } acc = frames = 0; }
   const w = where(sel); mark.visible = !!w && !w.far && !(sel.dock !== undefined && w.truck === false); if (mark.visible) { mark.position.copy(w.p); mark.rotation.y = w.ry; mark.scale.set(...w.b); mark.material.opacity = .75 + .25 * Math.sin(now / 260); }
   drawLit(now); hud.place(!sel && !lit.length && !opt.heat && !tv.on && !!cam.orbit && !cam.orbit.of && cam.orbit.d > 48, w && !tv.on ? [w.p.x, w.p.y, w.p.z] : null, now);
@@ -294,6 +296,7 @@ function frame(now) {
   const sv = sel?.veh !== undefined ? sim.fleet[sel.veh] : null; const si = sel?.inc && sim.incidents.find(q => q.n === sel.inc); routes.update(opt.routes ? sim.fleet : sv ? [sv] : si ? si.rerouted.map(i => sim.fleet[i]) : [], sv, now);
   if ((ui += dt) > .2) { ui = 0; panel.update(); drawBoards(); overlay.update(opt.color, opt.level); if ((hb = (hb + 1) % 3) === 0) heat.update(opt.heat); panel.zone(map.draw()); }
   let n = 0; for (const s of sim.faults()) if (n < 8 && s.sel && !s.sel.parcel && !s.away) { const w = where(s.sel), q = pins[n++]; q.material = BADGE[s.sev]; q.visible = true; q.position.set(w.p.x, w.p.y + w.b[1] / 2 + .1, w.p.z); }
+  if (sensing.active) for (const v of sim.fleet) if (n < pins.length && sensing.lost(v.i)) { const w = where({ veh: v.i }), q = pins[n++]; q.material = BADGE.check; q.visible = true; q.position.set(w.p.x, w.p.y + w.b[1] / 2 + .3, w.p.z); }
   for (const p of sim.parcels.values()) { if (p.state !== 'belt' || n >= pins.length) continue; const s = sel?.parcel === p.id ? 'sel' : sim.status(p); if (s === 'ok') continue; const q = pins[n++]; q.material = BADGE[s]; q.visible = true; q.position.set(p.x, BELT_Y + box(p)[2] + .12, p.z); } while (n < pins.length) pins[n++].visible = false;
   grade.uniforms.t.value = now % 997; grade.uniforms.dim.value = dim; renderer.info.reset(); if (tv.on) { roof.visible = true; facade.visible = false; tv.draw(c => placeRacks(c, true), tv.fresh); tv.fresh = false; } pass.scene = tv.on ? tv.stage : scene; pass.camera = tv.on ? tv.ortho : camera; composer.render(); perf.tris = renderer.info.render.triangles; perf.calls = renderer.info.render.calls; requestAnimationFrame(frame);
 }
@@ -306,7 +309,7 @@ const AREAS = [
   { name: 'Outbound docks', at: [31, 5, 22], off: [54, -70], rows: () => { const t = next(); return [['Loading', sim.trucks.filter(t => t.state === 'docked').length + ' trucks'], ['Next to leave', t ? DOCKS[t.i].city : 'None']]; }, go: () => view('docks') },
   { name: 'Charging', at: [BAYS[0].x, 1.6, BAYS[0].z], off: [40, -60], minor: true, rows: () => [['Vehicles', sim.fleet.filter(v => v.kind !== 'Drone' && v.act === 'charge').length]], go: () => goAt(BAYS[0].x, BAYS[0].z) },
 ];
-const panel = makePanel({ sim, hud, past, exits: () => exits, highlight, goAt, above, lite, clock, select, goTo, view, setLight, dockText, goodsName: s => goodsOf(s.load), kindOf: s => KINDS[variant(s.load)], resize: () => lens(), mode: () => mode, option, opt, tv });
+const panel = makePanel({ sim, hud, past, sensing, seen, exits: () => exits, highlight, goAt, above, lite, clock, select, goTo, view, setLight, dockText, goodsName: s => goodsOf(s.load), kindOf: s => KINDS[variant(s.load)], resize: () => lens(), mode: () => mode, option, opt, tv });
 
 // Large models for the bulk zone and the desks: name, x, z, turn, shadow width and depth.
 async function start() {
@@ -318,9 +321,9 @@ async function start() {
   const ra = site.getObjectByName('racks_a'); for (const d of [-12.8, -25.6]) { const c = ra.clone(); c.position.z += d; c.traverse(o => { o.matrixAutoUpdate = true; }); scene.add(c); steel.push(c); c.updateMatrixWorld(true); } steel.push(ra, site.getObjectByName('racks_b')); reshape(site, [[steel[1], 0], [steel[0], 2], [ra, 4], [steel[3], 6]]);
   const live = p => p.map(q => ({ geo: q.geo, mat: matOf(q, {}) })); if (P.pod0 && P.podbot) pods = makePods(scene, { hi: live(P.pod0.hi), lo: live(P.pod0.lo) }, live(P.podbot.hi), blobMat, () => tv.on ? tv.list[0].cam.position : camera.position);
   for (const [n, x, z, a, w, d] of PROPS) { if (!P[n]) continue; const g = new THREE.Group(); for (const q of live(P[n].hi)) g.add(new THREE.Mesh(q.geo, q.mat)); g.add(blob(w, d)); g.position.set(x, 0, z); g.rotation.y = a; scene.add(g); }
-  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite, camera, crew); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); exits = makeExits(scene, look, sim, blobMat, lite, camera, crew); outside = makeOutside(scene, look, sim, air, lite, camera); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
+  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite, camera, crew); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); exits = makeExits(scene, look, sim, blobMat, lite, camera, crew); outside = makeOutside(scene, look, sim, air, lite, camera); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, seen, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
   for (const x of [-46, -20, 6, 32, 58]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.3, .03, .6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 13, 9) })); m.position.set(x, 7.33, 52.6); heads.add(m); } scene.add(heads);
   loaded(.95, 'Turning on the lights'); await shown(300); await look.setMode('day'); renderer.toneMappingExposure = EXPO.day; lamps('day'); size(); view('overview'); cam.mix = null; stepCam(0); panel.init(); hud.addTags(AREAS, project); renderer.compile(scene, camera); tv.draw(c => placeRacks(c, true), true); restock = true; loaded(1, 'Ready'); await shown(); requestAnimationFrame(t => { t0 = last = t; hud.intro(cam.orbit); frame(t); });
-  window.twin = { hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };
+  window.twin = { sensing, hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };
 }
 start().catch(e => { console.error(e); failed('The 3D scene could not load. Reload the page, or try a browser with WebGL 2 turned on.'); });

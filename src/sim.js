@@ -176,7 +176,7 @@ export class Sim {
     else if (p.line[0] === 'd') m = L.len - p.s;
     else m = L.len - p.s + MAIN_S(DOCKS[p.dest].x) - MERGE[p.line] + 13.4;
     let t = m / (SPEED * this.plans.belt);
-    if (this.jam && !(p.line[0] === 'd' || p.line === 'qa') && !(p.line === 'main' && p.s > SCAN_S)) t += 75;
+    if ((this.jam || this.rates?.main === 0) && !(p.line[0] === 'd' || p.line === 'qa') && !(p.line === 'main' && p.s > SCAN_S)) t += 75;
     const k = this.trucks[p.dest]; if (k.state !== 'docked') t += 18 + (k.state === 'away' ? Math.max(0, k.eta - this.t) : 0);
     return t;
   }
@@ -198,6 +198,8 @@ export class Sim {
   dispatch(i) { const k = this.trucks[i]; if (k.state === 'docked') { k.go = true; k.held = false; } }
   extend(i, s) { const k = this.trucks[i]; if (k.state !== 'docked' || k.go) return; k.cutoff += s; this.note(`${k.id} to ${DOCKS[i].city} leaves ${Math.abs(Math.round(s * DISPLAY / 60))} min ${s < 0 ? 'earlier' : 'later'}`); }
   setBelt(f) { if (f === this.plans.belt) return; this.plans.belt = f; this.note(`Belt speed set to ${Math.round(f * 100)}%`); }
+  // What a belt's motor sensor says: 0 stands still, 1 runs as set. See sensors.js.
+  setLine(line, f) { const m = this.motors.find(m => m.line === line), old = this.rates?.[line] ?? 1; if (!m || f === old) return; this.rates = { ...this.rates, [line]: f }; if (!f) { this.stopT = { ...this.stopT, [line]: this.t }; this.note(`${m.name} stopped`, 'alert'); } else if (!old) this.note(`${m.name} runs again`, 'good'); }
   setSmart(on) { this.smart = on; this.note(on ? 'Charging in turns, before batteries run low' : 'Charging only when a battery is low'); }
   setCare(on) { if (on === this.careful) return; this.careful = on; this.note(on ? 'Vehicles now slow down near people' : 'Vehicles no longer slow down near people'); }
   service(id) { const m = this.motors.find(m => m.id === id) ?? this.fleet.find(v => v.id === id); if (!m || m.booked) return; m.booked = true; this.note(`Service booked for ${m.id} at the end of the shift`); }
@@ -238,11 +240,11 @@ export class Sim {
     // parcels moving across onto the main belt, as places on that belt that others must leave free
     const joining = []; for (const k in MERGE) { const p = this.lines[k][0]; if (p?.join) joining.push(MERGE[k] - (LINES[k].len - p.s) * SPEED / PUSH); }
     // belts
-    const still = this.plans.halt; for (const k in this.lines) {
+    const still = this.plans.halt, R = this.rates; for (const k in this.lines) {
       const L = this.lines[k], line = LINES[k], bend = line.seg.length > 1 ? line.seg[1].s : 0, lane = k[0] === 'd', Q = this.lines.qa;
       let ahead = Infinity;
       for (let i = 0; i < L.length; i++) {
-        const p = L[i]; let lim = Math.min(line.len, ahead - GAP), ns = p.s + (p.join || (lane && p.s < SIDE) ? PUSH : SPEED) * this.plans.belt * (still && !p.join && (k === still || (lane && still === 'dock')) ? 0 : 1) * dt;
+        const p = L[i]; let lim = Math.min(line.len, ahead - GAP), ns = p.s + (p.join || (lane && p.s < SIDE) ? PUSH : SPEED) * this.plans.belt * (still && !p.join && (k === still || (lane && still === 'dock')) ? 0 : 1) * (R && !p.join ? R[lane ? 'dock' : k] ?? 1 : 1) * dt;
         if (k in MERGE && !p.join) lim = Math.min(lim, line.len - SIDE);
         if (bend && p.s <= bend - TURN && ahead < bend + SIDE) lim = Math.min(lim, bend - TURN);
         if (k === 'main') { for (const j of joining) if (j > p.s) lim = Math.min(lim, j - GAP); for (const j of this.giveWay) if (p.s <= j) lim = Math.min(lim, j); if (i === 0 && Q.length && Q[Q.length - 1].s < SIDE) lim = Math.min(lim, line.len - TURN); }
@@ -436,6 +438,7 @@ export class Sim {
     const F = [];
     for (const q of this.incidents) F.push({ sev: q.asked ? 'risk' : 'late', t: q.t, text: this.incidentText(q), sel: { inc: q.n }, act: q.asked ? null : 'send' });
     if (this.jam && !this.incidents.some(q => q.kind === 'belt')) F.push({ sev: 'late', t: this.jam.t, text: 'Belt stopped at the scanner', act: 'jam' });
+    for (const m of this.motors) if (this.rates?.[m.line] === 0) F.push({ sev: 'late', t: this.stopT[m.line], text: `${m.name} stopped` });
     for (const s of this.slots) if (s.found) F.push({ sev: 'late', t: s.foundAt, text: `Pallet in ${s.id} belongs in ${this.slots[s.wrong].id}`, sel: { slot: s.i }, act: s.fixing ? null : 'move' });
     for (const v of this.fleet) if (v.kind !== 'Drone' && v.battery < 20 && v.act !== 'charge' && !v.down) F.push({ sev: 'risk', t: v.lowAt ?? 0, text: `${v.id} battery at ${Math.round(v.battery)}%`, sel: { veh: v.i }, act: v.bay === undefined && !v.wantCharge ? 'charge' : null });
     const back = this.returnFault(); if (back) F.push(back); F.push(...this.roadFaults());

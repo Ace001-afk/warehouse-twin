@@ -83,9 +83,9 @@ export function makePods(scene, pod, bot, blob, camera) {
 }
 
 // Four fixed or following cameras, one refreshed per frame, shown as a 2 x 2 wall.
-export function makeCCTV(renderer, scene, sim, lite) {
+export function makeCCTV(renderer, scene, sim, lite, seen) {
   const S = lite ? [480, 270] : [960, 540], spot = (x, y, z, a, b, c) => cam => { cam.position.set(x, y, z); cam.lookAt(a, b, c); };
-  const chase = pick => cam => { const v = pick(), h = v.base ?? v.h; if (v.kind === 'Drone') { cam.position.set(v.x - Math.sin(h) * 1.6, v.y + .7, v.z - Math.cos(h) * 1.6); cam.lookAt(v.x + Math.sin(h) * 4, v.y - .3, v.z + Math.cos(h) * 4); return; } cam.position.set(v.x - Math.sin(h) * 3.4, 3.1, v.z - Math.cos(h) * 3.4); cam.lookAt(v.x + Math.sin(h) * 2.4, .7, v.z + Math.cos(h) * 2.4); };
+  const chase = pick => cam => { const v = seen(pick().i), h = v.base ?? v.h; if (v.kind === 'Drone') { cam.position.set(v.x - Math.sin(h) * 1.6, v.y + .7, v.z - Math.cos(h) * 1.6); cam.lookAt(v.x + Math.sin(h) * 4, v.y - .3, v.z + Math.cos(h) * 4); return; } cam.position.set(v.x - Math.sin(h) * 3.4, 3.1, v.z - Math.cos(h) * 3.4); cam.lookAt(v.x + Math.sin(h) * 2.4, .7, v.z + Math.cos(h) * 2.4); };
   const drone = () => sim.fleet.filter(v => v.kind === 'Drone').sort((a, b) => b.route.length - a.route.length)[0], list = [{ name: 'Scanner', aim: spot(-14.6, 4.3, 3.6, -7, 1, 9) }, { name: 'Docks 1 to 5', aim: spot(-3.2, 5.2, 11.4, 13, .6, 20) }, { name: 'Forklift FL-01', aim: chase(() => sim.fleet.find(v => v.id === 'FL-01')), veh: () => sim.fleet.findIndex(v => v.id === 'FL-01') }, { name: 'Inventory drone', aim: chase(drone), veh: () => drone().i }];
   const stage = new THREE.Scene(), ortho = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1); let turn = 0;
   for (const q of list) { q.cam = new THREE.PerspectiveCamera(62, 16 / 9, .1, 600); q.rt = new THREE.WebGLRenderTarget(...S, { type: THREE.HalfFloatType, samples: lite ? 0 : 4 }); q.quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: q.rt.texture, depthTest: false })); stage.add(q.quad); }
@@ -95,7 +95,7 @@ export function makeCCTV(renderer, scene, sim, lite) {
 }
 
 // Zone map: what is where, what needs attention, and where the camera is.
-export function makeMap(canvas, sim, { where, camera, go }) {
+export function makeMap(canvas, sim, { where, camera, go, seen }) {
   const x0 = -44.5, z0 = -58, sx = 113, sz = 95, W = 300, H = W * sz / sx, D = 2, c = canvas.getContext('2d'), base = document.createElement('canvas'); canvas.width = base.width = W * D; canvas.height = base.height = H * D; const X = x => (x - x0) / sx * W, Z = z => (z - z0) / sz * H, k = W / sx;
   const b = base.getContext('2d'); b.scale(D, D); const R = (a, q, e, f, col) => { b.fillStyle = col; b.fillRect(X(a), Z(q), (e - a) * k, (f - q) * k); };
   R(HALL.x0 - .5, HALL.z0 - .5, HALL.x1 + .5, HALL.z1 + .5, '#59636d'); R(HALL.x0, HALL.z0, HALL.x1, HALL.z1, '#1f242a'); ROWS_Z.forEach((z, i) => { R(RACK_X, z - 1.15, RACK_END, z + 1.15, '#3d4a57'); if (PASS && i) R(PASS.x - 1.35, z - 1.15, PASS.x + 1.35, z + 1.15, '#1f242a'); }); R(49.4, -56.2, 60, -43, '#2a3037'); R(45.6, -42.4, 59.2, -13, '#2f3236'); R(45.8, -21.4, 59.4, -15.3, '#33495a'); R(-35.2, -53.2, -29.7, -26.8, '#2f3236'); BAYS.forEach(p => R(p.x - .7, p.z - .8, p.x + .7, p.z + .8, '#48525c')); PADS.forEach(p => R(p.x - .6, p.z - .6, p.x + .6, p.z + .6, '#48525c'));
@@ -106,7 +106,7 @@ export function makeMap(canvas, sim, { where, camera, go }) {
     for (const t of sim.trucks) { if (t.state === 'away') continue; const p = sim.pose(t); if (p.z > 36 || p.x > 61) continue; c.save(); c.translate(X(p.x), Z(p.z)); c.rotate(-p.ry); c.fillStyle = '#8b96a1'; c.fillRect(-1.3 * k, 0, 2.6 * k, 11 * k); c.restore(); }
     for (const a of sim.closed()) { c.fillStyle = '#f0565b88'; c.fillRect(X(RACK_X), Z(AISLES[a] - 1.8), (RACK_END - RACK_X) * k, 3.6 * k); } for (const p of sim.people) dot(p.x, p.z, p.home ? 2.4 : 1.9, p.home ? '#ff8a3c' : '#d3e04a', '#15181c');
     for (const p of sim.drill?.guests ?? []) if (!p.off) dot(p.x, p.z, 1.9, '#d3e04a', '#15181c'); for (const e of EXITS) { c.fillStyle = '#1fbf74'; c.fillRect(X(e.x) - 2.5, Z(e.z) - 2.5, 5, 5); }
-    for (const v of sim.fleet) dot(v.x, v.z, v.kind === 'Drone' ? 2.4 : 2.9, v.kind === 'Forklift' ? '#f0a93b' : v.kind === 'Drone' ? '#eef1f3' : '#5fa8ff', '#15181c');
+    for (const { i } of sim.fleet) { const v = seen(i); dot(v.x, v.z, v.kind === 'Drone' ? 2.4 : 2.9, v.kind === 'Forklift' ? '#f0a93b' : v.lost ? '#a493ff' : v.kind === 'Drone' ? '#eef1f3' : '#5fa8ff', '#15181c'); }
     for (const f of sim.faults()) { if (f.away) continue; const p = f.sel ? where(f.sel)?.p : { x: -10, z: 8 }; if (p) dot(p.x, p.z, 4, f.sev === 'late' ? '#f0565b' : f.sev === 'risk' ? '#f0a93b' : '#a493ff', '#15181c'); }
     const q = camera(), px = X(q.x), pz = Z(q.z); c.save(); c.translate(Math.max(5, Math.min(W - 5, px)), Math.max(5, Math.min(H - 5, pz))); c.rotate(-q.yaw); c.beginPath(); c.moveTo(0, 0); c.lineTo(-13, -22); c.lineTo(13, -22); c.closePath(); c.fillStyle = '#1fd8ae40'; c.fill(); c.beginPath(); c.arc(0, 0, 4.2, 0, 7); c.fillStyle = '#1fd8ae'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.restore(); return zoneAt(q.x, q.z);
   } };
