@@ -1,0 +1,25 @@
+// Weather and traffic: clear roads change nothing, delays behave as described, a rewind gives the same result, and the answers help.
+import { Sim, SHIFT, DOCKS } from './src/sim.js';
+import { delay, RAIN, TRAFFIC } from './src/road.js';
+import { makeHistory } from './src/history.js';
+import { runRoad } from './src/plan.js';
+const part = process.argv[2], DT = 1 / 15; let bad = 0; const ok = (c, t) => { console.log((c ? 'ok   ' : 'FAIL ') + t); if (!c) bad++; }, n1 = v => v.toFixed(1);
+if (!part || part === 'model') {
+  const mean = (rain, jam) => { let a = 0, top = 0; for (let i = 0; i < 4000; i++) { const m = delay({ rain, jam }, 7, i % 10, i); a += m; top = Math.max(top, m); } return [a / 4000, top]; }, T = [0, 1, 2].map(r => [0, 1, 2].map(j => mean(r, j)[0]));
+  ok(T[0][0] === 0, 'no delay on dry, clear roads'); ok([0, 1, 2].every(r => [0, 1].every(j => T[r][j + 1] > T[r][j] && T[j + 1][r] > T[j][r])), `worse weather or roads always mean longer delays: ${RAIN.map((n, r) => `${n} ${T[r].map(n1).join('/')}`).join(', ')} min for ${TRAFFIC.join('/')}`);
+  const pic = s => JSON.stringify([s.made, s.t, s.trucks.map(k => [k.id, k.state, k.u, k.load, k.cutoff]), [...s.parcels.values()].map(p => [p.id, p.x, p.z])]), a = new Sim(7), b = new Sim(7); b.setRoad({ rain: 2 }); b.setRoad({ rain: 0 }); for (let i = 0; i < 900 / DT; i++) { a.step(DT); b.step(DT); } ok(pic(a) === pic(b), 'clear roads: exactly the shift as before');
+}
+if (!part || part === 'shift') {
+  const s = new Sim(7); s.setRisk(true, true); s.setRoad({ rain: 2, jam: 2, spares: 2 }); let early = 0, worst = 0, lost = 0, two = 0, spare = 0; const was = s.trucks.map(() => 'docked'), since = s.trucks.map(() => 0);
+  for (let i = 0; i < SHIFT / DT; i++) { if (i === Math.round(3000 / DT)) s.setRoad({ rain: 0, jam: 0 }); s.step(DT); let moving = 0; s.trucks.forEach((k, j) => { if (k.state !== was[j]) { if (k.state === 'away') since[j] = s.t; if (was[j] === 'away') { if (s.t < k.eta - .1) early++; worst = Math.max(worst, s.t - k.eta); } was[j] = k.state; } if (k.state === 'arriving' || k.state === 'leaving' && k.u < 40) moving++; }); if (moving > 1) two++; spare = Math.max(spare, s.road.out.length); if (i % 60 === 0) { const L = Object.values(s.lines).reduce((a, l) => a + l.length, 0), B = [...s.parcels.values()].filter(p => p.state === 'belt').length; if (L !== B) lost++; } }
+  const R = s.road.sum, q = s.trucks.filter(k => k.state === 'away' && s.t > k.eta + 120); ok(R.late > 20 && R.trailers > 5, `${R.late} of ${R.trucks} trucks late by ${n1(R.minutes / R.late)} min, ${R.trailers} trailers`); ok(!early, 'no truck comes before it is due'); ok(worst < 150, `a truck that has come waits at most ${n1(worst / 10)} min for the yard`); ok(!two, 'one truck at a time in the yard'); ok(spare <= 2 && R.spare > 0, `${R.spare} spare trucks used, never more than 2 at once`); ok(!lost, 'every parcel is on exactly one belt'); ok(!q.length && s.road.lanes.every(l => !l.owed.length), 'nothing is stuck two hours after the storm'); ok(s.made.loaded > 2500, `${s.made.loaded} parcels loaded`);
+}
+if (!part || part === 'rewind') {
+  const s = new Sim(23), past = makeHistory(s), pic = () => JSON.stringify([s.road, s.made, s.trucks, s.log.length]); for (let i = 0; i < 1300 / DT; i++) { s.step(DT); if (i === 1500) s.setRoad({ rain: 2, jam: 1 }); if (i === 9000) s.setRoad({ early: 10, spares: 2 }); if (i === 14000) s.setRoad({ rain: 0, fill: true }); } const end = pic(), F = s.faults().filter(f => /late$/.test(f.text)); past.seek(300); past.goLive(); ok(pic() === end, 'a rewind and back gives exactly the same delays'); console.log('     ' + F.map(f => f.text).join('; '));
+  const k = s.trucks[0]; k.state = 'away'; k.eta = s.t + 200; const p = [...s.parcels.values()].find(p => p.state === 'belt' && p.line !== 'qa') ; const d = p.dest; p.dest = 0; const far = s.eta(p); k.eta = s.t; ok(Math.abs(far - s.eta(p) - 200) < .01, 'arrival times of parcels know about the late truck'); p.dest = d;
+}
+if (!part || part === 'answers') {
+  const run = r => { const L = [7, 23].map(x => runRoad(x, r)), m = k => (L[0][k] + L[1][k]) / 2; return { late: m('late'), full: m('full'), onTime: m('onTime'), trucks: m('trucks') }; }, say = (n, r) => console.log(`     ${n.padEnd(22)} ${n1(r.onTime * 100)}% on time, ${n1(r.late)} late, ${n1(r.full)} turned away an hour`), base = { rain: 2, jam: 1 };
+  const [dry, wet, early, spare, fill, all] = [['clear', {}], ['storm, busy roads', base], ['20 min early', { ...base, early: 20 }], ['4 spare trucks', { ...base, spares: 4 }], ['wait until loaded', { ...base, fill: true }], ['all', { ...base, early: 20, spares: 4, fill: true }]].map(([n, r]) => { const q = run(r); say(n, q); return q; }), lost = r => r.late + r.full; ok(dry.onTime > .97, 'the plan works in dry weather'); ok(lost(wet) > lost(dry) + 40, 'a storm on busy roads hurts it'); ok(lost(early) < lost(wet) * .6 && lost(spare) < lost(wet) * .75, 'booking early and spare trucks help'); ok(lost(all) <= Math.min(lost(early), lost(spare), lost(fill)) + 5, 'all together is at least as good');
+}
+console.log(bad ? `${bad} failed` : 'all good'); process.exit(bad ? 1 : 0);

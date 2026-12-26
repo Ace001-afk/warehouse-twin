@@ -7,6 +7,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { wasAt, gapInPaint } from './reshape.js';
 
+const TMP = new THREE.Color();
 export const SITE = ['racks_a', 'racks_b', 'floor', 'shell', 'roof', 'line', 'yard'];
 export const HOLE = 'if(vWP.x>59.2&&abs(vWP.z+17.)<1.5&&vWP.y<3.2&&vWP.y>-.02) discard;\n' + EXITS.map(e => `if(abs(vWP.${e.nx ? 'z' : 'x'}-(${e[e.nx ? 'z' : 'x'].toFixed(2)}))<.55&&(vWP.${e.nx ? 'x' : 'z'}-(${e[e.nx ? 'x' : 'z'].toFixed(2)}))*${(e.nx || e.nz).toFixed(1)}>-.6&&vWP.y<2.12&&vWP.y>-.02) discard;\n`).join(''); // the returns door in the east wall, and the emergency exits
 export const RANGE = { day: { racks_a: 4, racks_b: 4, line: 6, slots: 4, floor: 8, shell: 8, roof: 6, yard: 8, probe: 6 }, night: 3 };
@@ -30,7 +31,7 @@ export function makeLook(renderer, lite, tick) {
     t.image.data = out; t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; const e = pmrem.fromEquirectangular(t).texture; t.dispose(); tick(); return e;
   }
 
-  const U = { envAisle: { value: null }, envYard: { value: null }, probe: { value: null }, slotsLM: { value: null }, probeK: { value: 6 }, slotsK: { value: 4 }, sky: { value: new THREE.Color() }, sun: { value: new THREE.Color() } };
+  const U = { envAisle: { value: null }, envYard: { value: null }, probe: { value: null }, slotsLM: { value: null }, probeK: { value: 6 }, slotsK: { value: 4 }, sky: { value: new THREE.Color() }, sun: { value: new THREE.Color() }, wet: { value: 0 }, grey: { value: new THREE.Color() }, flat_: { value: 0 } }; let light = 'day', soaked = 0;
   const baked = [], moving = [], WAS = wasAt(); let now = null; // WAS: only in a changed layout
   const HEAD = `#include <common>
     varying vec3 vWP; uniform sampler2D envAisle, envYard;
@@ -43,7 +44,7 @@ export function makeLook(renderer, lite, tick) {
   function bake(m, name, kind) { // static surface with its own light map
     m.lightMapIntensity = 1; m.envMap = null; baked.push({ m, name });
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { envAisle: U.envAisle, envYard: U.envYard }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', WP);
+      Object.assign(s.uniforms, { envAisle: U.envAisle, envYard: U.envYard, wet: U.wet, grey: U.grey, flat_: U.flat_ }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', WP);
       let f = s.fragmentShader.replace('#include <common>', HEAD + `
         float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
         float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
@@ -51,7 +52,7 @@ export function makeLook(renderer, lite, tick) {
         float wheel(float d){return exp(-pow((abs(d)-.46)/.12,2.));}`)
         .replace('#include <envmap_physical_pars_fragment>', envChunk(name === 'yard' ? 'vec4 envMapColor = textureCubeUV( envYard, reflectVec, roughness )*.58;' : `
           vec3 rH=boxFix(reflectVec,vec3(-36.,0.,-3.6),vec3(60.,10.,22.),vec3(3.,2.4,4.6)); vec4 envMapColor=mix(textureCubeUV(envMap,rH,roughness),textureCubeUV(envAisle,aisleFix(reflectVec),roughness),smoothstep(-3.4,-5.6,vWP.z)*smoothstep(-26.5,-24.,vWP.x)*smoothstep(43.5,41.,vWP.x));`))
-        .replace('#include <lights_fragment_maps>', maps + '\nradiance *= smoothstep(0., .55, dot(lightMapIrradiance, vec3(.333)) / 3.1416);');
+        .replace('#include <lights_fragment_maps>', maps + '\nradiance *= smoothstep(0., .55, dot(lightMapIrradiance, vec3(.333)) / 3.1416);'); if (name === 'yard') f = f.replace('#include <common>', '#include <common>\nuniform float wet, flat_; uniform vec3 grey;').replace('radiance *= smoothstep(0., .55, dot(lightMapIrradiance', 'float shade=dot(lightMapIrradiance,vec3(.333)); irradiance-=lightMapIrradiance; lightMapIrradiance=mix(lightMapIrradiance,grey*(.35+.65*smoothstep(0.,1.6,shade)),flat_); irradiance+=lightMapIrradiance; radiance *= smoothstep(0., .55, dot(lightMapIrradiance');
       if (WAS && kind === 'concrete') f = f.replace('texture2D( lightMap, vLightMapUv )', 'texture2D( lightMap, vLightMapUv + (wasAt(vWP.xz)-vWP.xz)*vec2(' + FLOOR_UV + ') )'); if (WAS && name === 'floor' && kind !== 'concrete') f = f.replace('#include <map_fragment>', gapInPaint() + '\n#include <map_fragment>');
       if (name === 'shell') f = f.replace('#include <map_fragment>', HOLE + '#include <map_fragment>');
       if (kind === 'concrete' || kind === 'asphalt') f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -59,7 +60,7 @@ export function makeLook(renderer, lite, tick) {
         float inA=smoothstep(-26.,-23.,vWP.x)*smoothstep(44.5,41.5,vWP.x)*step(-49.8,vWP.z)*step(vWP.z,-5.), q=fbm(vWP.xz*.8+3.)*.22-.1;
         lane+=wheel(mod(${WAS ? 'wasAt(vWP.xz).y' : 'vWP.z'}+49.8,6.4)-3.2+q)*inA+wheel(vWP.z+1.5+q)*smoothstep(-34.,-30.,vWP.x)*smoothstep(46.,42.5,vWP.x)+(wheel(vWP.x+27.4+q)+wheel(vWP.x-43.1+q))*smoothstep(0.,-3.,vWP.z)*smoothstep(-50.4,-47.4,vWP.z);
         float stain=smoothstep(.62,.74,fbm(vWP.xz*.33+90.)); diffuseColor.rgb*=mix(.74,1.12,g1)*mix(1.,.72,min(lane,1.)*(.3+g2))*mix(1.,.80,stain*g3); roughnessFactor=clamp(roughnessFactor*mix(.55,1.35,g2)-lane*.05-stain*.05,.12,1.);`
-        : `float dx=mod(vWP.x+3.,6.)-3.; lane=(exp(-pow((abs(dx)-1.0)/.22,2.))*smoothstep(52.,44.,vWP.z)*step(-3.,vWP.x)*step(vWP.x,57.)+exp(-pow((abs(vWP.z-60.)-1.0)/.3,2.)))*.8; diffuseColor.rgb*=mix(.62,1.06,g1)*mix(1.,.66,min(lane,1.)*(.4+g2)); roughnessFactor=clamp(roughnessFactor*mix(.8,1.15,g3),.3,1.);`));
+        : `float dx=mod(vWP.x+3.,6.)-3.; lane=(exp(-pow((abs(dx)-1.0)/.22,2.))*smoothstep(52.,44.,vWP.z)*step(-3.,vWP.x)*step(vWP.x,57.)+exp(-pow((abs(vWP.z-60.)-1.0)/.3,2.)))*.8; diffuseColor.rgb*=mix(.62,1.06,g1)*mix(1.,.66,min(lane,1.)*(.4+g2)); roughnessFactor=clamp(roughnessFactor*mix(.8,1.15,g3),.3,1.); float pool=smoothstep(.50,.60,fbm(vWP.xz*.21+5.)+wet*.10)*wet; diffuseColor.rgb*=mix(1.,.52,wet)*mix(1.,.6,pool); roughnessFactor=mix(mix(roughnessFactor,.34,wet),.06,pool);`));
       s.fragmentShader = f;
     }; m.customProgramCacheKey = () => 'baked' + (name === 'yard') + (name === 'shell') + (WAS ? name === 'floor' : '') + (kind === 'concrete' || kind === 'asphalt' ? kind : ''); return m;
   }
@@ -131,7 +132,11 @@ export function makeLook(renderer, lite, tick) {
     for (const { m, name } of baked) { m.lightMap = S.lm[name]; m.lightMapIntensity = range(mode, name) * Math.PI * (name === 'yard' ? mode === 'day' ? .58 : 2.6 : 1); m.envMap = name === 'yard' ? S.yard : S.hall; m.needsUpdate = true; }
     for (const m of moving) { m.envMap = S.hall; m.needsUpdate = true; }
     U.envAisle.value = S.aisle; U.envYard.value = S.yard; U.probe.value = S.lm.probe; U.slotsLM.value = S.lm.slots; U.probeK.value = range(mode, 'probe'); U.slotsK.value = range(mode, 'slots');
-    if (mode === 'day') { U.sky.value.setRGB(1.36, 1.76, 2.2).multiplyScalar(.45); U.sun.value.setRGB(1.72, 1.6, 1.41); } else { U.sky.value.setRGB(.17, .16, .15); U.sun.value.setRGB(.06, .055, .05); }
+    light = mode; setWet(soaked);
   }
-  return { pack, tex, glb, materials, make, live, clean, setMode, lightSet };
+  // Rain: the sun goes, the sky turns grey and the yard gets wet. w: 0 to 1.
+  function setWet(w) {
+    soaked = U.wet.value = w; const dry = 1 - w, day = light === 'day'; U.flat_.value = w * (day ? .86 : .2); if (day) { U.sky.value.setRGB(.612, .792, .99).lerp(TMP.setRGB(.50, .55, .60), w); U.sun.value.setRGB(1.72, 1.6, 1.41).multiplyScalar(dry ** 1.5 * .97 + .03); U.grey.value.setRGB(1.25, 1.36, 1.46); } else { U.sky.value.setRGB(.17, .16, .15).multiplyScalar(1 - .25 * w); U.sun.value.setRGB(.06, .055, .05); U.grey.value.setRGB(.34, .32, .29); }
+  }
+  return { pack, tex, glb, materials, make, live, clean, setMode, lightSet, setWet };
 }

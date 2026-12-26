@@ -107,7 +107,7 @@ export function makeMap(canvas, sim, { where, camera, go }) {
     for (const a of sim.closed()) { c.fillStyle = '#f0565b88'; c.fillRect(X(RACK_X), Z(AISLES[a] - 1.8), (RACK_END - RACK_X) * k, 3.6 * k); } for (const p of sim.people) dot(p.x, p.z, p.home ? 2.4 : 1.9, p.home ? '#ff8a3c' : '#d3e04a', '#15181c');
     for (const p of sim.drill?.guests ?? []) if (!p.off) dot(p.x, p.z, 1.9, '#d3e04a', '#15181c'); for (const e of EXITS) { c.fillStyle = '#1fbf74'; c.fillRect(X(e.x) - 2.5, Z(e.z) - 2.5, 5, 5); }
     for (const v of sim.fleet) dot(v.x, v.z, v.kind === 'Drone' ? 2.4 : 2.9, v.kind === 'Forklift' ? '#f0a93b' : v.kind === 'Drone' ? '#eef1f3' : '#5fa8ff', '#15181c');
-    for (const f of sim.faults()) { const p = f.sel ? where(f.sel)?.p : { x: -10, z: 8 }; if (p) dot(p.x, p.z, 4, f.sev === 'late' ? '#f0565b' : f.sev === 'risk' ? '#f0a93b' : '#a493ff', '#15181c'); }
+    for (const f of sim.faults()) { if (f.away) continue; const p = f.sel ? where(f.sel)?.p : { x: -10, z: 8 }; if (p) dot(p.x, p.z, 4, f.sev === 'late' ? '#f0565b' : f.sev === 'risk' ? '#f0a93b' : '#a493ff', '#15181c'); }
     const q = camera(), px = X(q.x), pz = Z(q.z); c.save(); c.translate(Math.max(5, Math.min(W - 5, px)), Math.max(5, Math.min(H - 5, pz))); c.rotate(-q.yaw); c.beginPath(); c.moveTo(0, 0); c.lineTo(-13, -22); c.lineTo(13, -22); c.closePath(); c.fillStyle = '#1fd8ae40'; c.fill(); c.beginPath(); c.arc(0, 0, 4.2, 0, 7); c.fillStyle = '#1fd8ae'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.restore(); return zoneAt(q.x, q.z);
   } };
 }
