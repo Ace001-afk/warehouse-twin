@@ -57,7 +57,7 @@ export function makeHud() {
     intro(orbit) {
       const go = () => { ready = true; }; marks(); if (still) { go(); $('#load').remove(); return; }
       go(); nums.forEach(n => { n.to = null; n.v = 0; }); const t = gsap.timeline();
-      t.to('#load', { opacity: 0, duration: .6, ease: 'none', onComplete: () => $('#load').remove() }, 0);
+      t.to('#load', { opacity: 0, duration: .6, ease: 'none', onComplete: () => $('#load').remove() }, 0); t.to('#lwrap', { scale: 1.18, duration: .6, ease: 'power2.in' }, 0);
       if (orbit) t.from(orbit, { d: orbit.d * 1.5, az: orbit.az + .7, el: orbit.el + .25, duration: 2.6 }, 0);
       const inn = (s, v, at) => { const e = $$(s); if (e.length) t.from(e, { opacity: 0, duration: .7, clearProps: 'opacity,transform', ...v }, at); };
       inn('#brand,#kpi>div,#find,#time,#dash', { y: -16, stagger: .06 }, .3); inn(wide() ? '#views' : '#nav', { x: wide() ? -24 : 0, y: wide() ? 0 : 24 }, .5); inn('#views button', { y: 8, stagger: .04, duration: .4 }, .7); if (wide()) { inn('#side', { x: 32 }, .5); inn('#side .tab:not([hidden])>*', { y: 16, stagger: .08 }, .8); inn('#tl', { y: 24 }, .6); inn('#strip', { y: 32 }, .7); inn('#strip>section', { y: 14, stagger: .08 }, .95); }
