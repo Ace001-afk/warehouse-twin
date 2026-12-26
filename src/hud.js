@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const svg = (t, c) => { const e = document.createElementNS(NS, t); if (c) e.setAttribute('class', c); $('#lines').append(e); return e; };
 export const wide = () => innerWidth > 1100;
 // Space the panels take from each side of the scene, in pixels.
-export const frameOf = () => wide() ? { l: document.body.classList.contains('asked') ? 450 : 100, r: 360, t: document.body.classList.contains('soon') ? 142 : 84, b: innerHeight <= 760 ? 240 : 260 } : { l: 0, r: 0, t: 118, b: document.body.classList.contains('tl') ? 170 : 74 };
+export const frameOf = () => wide() ? { l: document.body.classList.contains('asked') ? 450 : 100, r: document.body.classList.contains('noside') ? 16 : 360, t: document.body.classList.contains('soon') ? 142 : 84, b: !document.body.classList.contains('charts') ? 76 : innerHeight <= 760 ? 240 : 260 } : { l: 0, r: 0, t: 66, b: document.body.classList.contains('tl') ? 170 : 74 };
 
 export function makeHud() {
   const nums = new Map(); let tags = [], ready = false, time = 0;
@@ -25,7 +25,7 @@ export function makeHud() {
   const hide = (...e) => e.forEach(x => { x.style.display = 'none'; }), seen = (...e) => e.forEach(x => { x.style.display = ''; });
   function place(overview, target, now) {
     const f = frameOf(), W = innerWidth, H = innerHeight, small = !wide(), done = [];
-    const put = tags.map(t => ({ t, p: tags.project(...t.at) })).filter(q => { const on = overview && ready && q.p && q.p[0] > f.l + 6 && q.p[0] < W - f.r - 6 && q.p[1] > f.t + 40 && q.p[1] < H - f.b && !((small || H <= 760) && q.t.minor); if (!on && q.t.on) { q.t.on = false; gsap.killTweensOf(q.t); q.t.show = 0; q.t.b.style.visibility = 'hidden'; hide(q.t.line, q.t.dot); } return on; }).sort((a, b) => b.p[1] - a.p[1]);
+    const put = tags.map(t => ({ t, p: tags.project(...t.at) })).filter(q => { const on = overview && ready && q.p && q.p[0] > f.l + 6 && q.p[0] < W - f.r - 6 && q.p[1] > f.t + 40 && q.p[1] < H - f.b && !q.t.minor; if (!on && q.t.on) { q.t.on = false; gsap.killTweensOf(q.t); q.t.show = 0; q.t.b.style.visibility = 'hidden'; hide(q.t.line, q.t.dot); } return on; }).sort((a, b) => b.p[1] - a.p[1]);
     for (const { t, p } of put) {
       if (!t.on) { t.on = true; t.w = t.b.offsetWidth; t.h = t.b.offsetHeight; t.b.style.visibility = 'visible'; seen(t.line, t.dot); gsap.fromTo(t, { show: 0 }, { show: 1, duration: still ? .01 : .7, delay: still ? 0 : .08 * tags.indexOf(t) }); }
       const s = small ? .6 : 1, left = t.off[0] < 0; let x = p[0] + t.off[0] * s, y = p[1] + t.off[1] * s; x = left ? Math.max(f.l + 8 + t.w, x) : Math.min(W - f.r - 8 - t.w, x); let bx = left ? x - t.w : x;
@@ -47,7 +47,7 @@ export function makeHud() {
   return {
     toast, pop, wide, enter: s => enter($$(s), { y: 6, stagger: .03 }), num, chart, cross, addTags, refresh, place, marks, gsap, still,
     tick: dt => gsap.updateRoot(time += dt),
-    tab: n => { marks(); enter($$(`#t-${n}>section,#t-${n} #gear li:nth-child(-n+14),#t-${n} #docks li`)); },
+    tab: n => { marks(); enter($$(`#t-${n}>*,#t-${n} #gear li:nth-child(-n+14),#t-${n} #docks li`)); },
     card: on => { gsap.killTweensOf(sel); sel.k = still ? 1 : 0; if (!on) return; if (!still) gsap.to(sel, { k: 1, duration: .8, delay: .15, ease: 'power2.inOut' }); gsap.killTweensOf('#card'); if (!still && ready) gsap.fromTo('#card', { opacity: 0, x: wide() ? 24 : 0, y: wide() ? 0 : 24 }, { opacity: 1, x: 0, y: 0, duration: .45, clearProps: 'opacity,transform' }); },
     rows: () => enter($$('#card dl div'), { y: 6, stagger: .03, delay: .1 }),
     alert: () => { if (!still && ready) gsap.fromTo('#alert', { opacity: 0, y: -14 }, { opacity: 1, y: 0, duration: .4, ease: 'back.out(1.6)', clearProps: 'opacity,transform' }); },
@@ -60,7 +60,7 @@ export function makeHud() {
       t.to('#load', { opacity: 0, duration: .6, ease: 'none', onComplete: () => $('#load').remove() }, 0);
       if (orbit) t.from(orbit, { d: orbit.d * 1.5, az: orbit.az + .7, el: orbit.el + .25, duration: 2.6 }, 0);
       const inn = (s, v, at) => { const e = $$(s); if (e.length) t.from(e, { opacity: 0, duration: .7, clearProps: 'opacity,transform', ...v }, at); };
-      inn('#brand,#kpi>div,#find,#time,#dash', { y: -16, stagger: .06 }, .3); inn('#views', { x: wide() ? -24 : 0, y: wide() ? 0 : 24 }, .5); inn('#views button', { y: 8, stagger: .04, duration: .4 }, .7); if (wide()) { inn('#side', { x: 32 }, .5); inn('#t-overview>section', { y: 16, stagger: .08 }, .8); inn('#tl', { y: 24 }, .6); inn('#strip', { y: 32 }, .7); inn('#strip>section', { y: 14, stagger: .08 }, .95); }
+      inn('#brand,#kpi>div,#find,#time,#dash', { y: -16, stagger: .06 }, .3); inn(wide() ? '#views' : '#nav', { x: wide() ? -24 : 0, y: wide() ? 0 : 24 }, .5); inn('#views button', { y: 8, stagger: .04, duration: .4 }, .7); if (wide()) { inn('#side', { x: 32 }, .5); inn('#side .tab:not([hidden])>*', { y: 16, stagger: .08 }, .8); inn('#tl', { y: 24 }, .6); inn('#strip', { y: 32 }, .7); inn('#strip>section', { y: 14, stagger: .08 }, .95); }
       t.fromTo('#chart svg', { clipPath: 'inset(-10px 100% 0 0)' }, { clipPath: 'inset(-10px 0% 0 0)', duration: 1.4, ease: 'power2.inOut', clearProps: 'clipPath' }, 1.0); t.from('#dot', { scale: 0, duration: .4, ease: 'back.out(2)', clearProps: 'scale,transform' }, 2.3);
       t.call(() => gsap.to('#hint', { opacity: 0, duration: .8, delay: 9 })); return t;
     },

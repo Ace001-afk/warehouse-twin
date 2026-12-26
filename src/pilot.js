@@ -33,7 +33,7 @@ export function makePilot(A, ops) {
   }
   function setMode(on) { alone = on; used = null; document.body.classList.toggle('auto', on); document.querySelectorAll('#pilot button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.o === 'alone') === on)); hud.toast(on ? 'The autopilot now acts by itself. Every decision is listed under Alerts.' : 'The autopilot asks you first.'); ops.redraw(); }
   function draw() {
-    const S = L.filter(d => d.t <= sim.t), known = d => d.res && d.res.t <= sim.t, k = S.length + '|' + S.filter(known).length + '|' + (S.at(-1)?.t ?? ''); if (k === sig) return; sig = k; $('#decided').hidden = !S.length; const C = S.filter(d => known(d) && d.res.good !== null), good = C.filter(d => d.res.good).length;
+    const S = L.filter(d => d.t <= sim.t), known = d => d.res && d.res.t <= sim.t, k = S.length + '|' + S.filter(known).length + '|' + (S.at(-1)?.t ?? ''); if (k === sig) return; sig = k; $('#s-decided').hidden = !S.length; const C = S.filter(d => known(d) && d.res.good !== null), good = C.filter(d => d.res.good).length;
     set($('#decsum'), C.length ? `${good} of ${C.length} checked so far went better than the test without them.` : 'Each one is checked afterwards.');
     $('#decisions').replaceChildren(...S.slice(-8).reverse().map(d => { const li = el('li'), b = el('div'); b.append(el('b', '', d.did), el('span', '', `${d.why}. ${d.test}`.trim())); const r = known(d) ? d.res : null; b.append(el('span', r ? r.good === false ? 'res bad' : 'res' : 'res wait', r ? r.text : 'Result to follow.')); li.append(el('time', '', A.clock(d.t)), b, el('em', '', d.by === 'auto' ? 'Auto' : 'You')); return li; }));
   }
