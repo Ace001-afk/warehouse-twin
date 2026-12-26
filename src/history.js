@@ -1,7 +1,7 @@
 // Remembers the shift. The simulation is exact: the same steps and the same actions always give the same result. So it is enough to keep a small
 // snapshot every few seconds plus every step and action in between, and any moment can be rebuilt precisely as it happened.
 import { Sim, DISPLAY } from './sim.js';
-const EVERY = 5, FINE = 600, ACTIONS = ['setJam', 'setSurge', 'hold', 'dispatch', 'relabel', 'misplace', 'fixPallet', 'charge', 'extend', 'setBelt', 'setSmart', 'service', 'incident', 'send', 'setRisk', 'setCare', 'setTimes', 'setCheckers', 'setRush'];
+const EVERY = 5, FINE = 600, ACTIONS = ['setJam', 'setSurge', 'hold', 'dispatch', 'relabel', 'misplace', 'fixPallet', 'charge', 'extend', 'setBelt', 'setSmart', 'service', 'incident', 'send', 'setRisk', 'setCare', 'setTimes', 'setCheckers', 'setRush', 'startDrill', 'endDrill'];
 
 export function makeHistory(sim) {
   let log = [], acts = [], keys = [], marks = [], curve = [], live = true, at = 0, doing = false, target = 0, speed = 1, playing = true, nextCurve = 0, endT = 0; const out = { follow: null, blocked() {}, restored() {}, changed() {}, acted() {} }; let era = 0;
@@ -44,6 +44,6 @@ export function makeHistory(sim) {
     play(on = !playing) { if (live) { if (!on) this.seek(sim.t); return; } playing = on; out.changed(); }, setSpeed(n) { speed = n; out.changed(); },
     tick(dt) {
       if (live && out.follow) { let lag = out.follow() - sim.t; const stop = performance.now() + 14; while (lag > 1e-4) { sim.step(Math.min(lag, 1 / 30)); lag = out.follow() - sim.t; if (performance.now() > stop) break; } return; } // live data: keep to the real clock, and catch up after a pause
-      if (live) return sim.step(dt); if (!playing) return; target += dt * speed; replay(target); if (at >= log.length) goLive(); },
+      if (live) return sim.step(dt); if (!playing) return; target += dt * speed * (sim.drill ? sim.drill.back === null ? 1 / DISPLAY : 3 / DISPLAY : 1); replay(target); if (at >= log.length) goLive(); },
   }));
 }

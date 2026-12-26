@@ -19,6 +19,7 @@ export const staff = {
   // Everyone on the floor in one list: the two who fix incidents first.
   get people() { return [...this.crew, ...this.staff]; },
   doing(p) {
+    if (this.drill) return p.off ? 'Not on shift' : this.drill.back !== null ? 'Walking back to work' : ({ wait: 'Hears the alarm', go: 'Walking to an exit', out: 'Leaving the building', safe: 'Safe outside' })[this.drill.A[this.people.indexOf(p)]?.state] ?? 'Hears the alarm';
     if (p.home) { const q = this.incidents.find(q => q.n === p.inc); return q ? `${p.state === 'working' ? 'Fixing' : 'On the way'}: ${q.kind === 'belt' ? 'the jammed scanner' : q.kind === 'robot' ? this.fleet[q.veh].id : 'the fallen boxes'}` : p.state === 'home' ? 'Ready for the next incident' : 'Walking back'; }
     if (p.role === 'load') { const t = this.trucks[p.dock]; return t.state !== 'docked' ? 'Waiting for the next truck' : p.busy > 0 ? `Loading ${t.id}` : `Ready to load ${t.id}`; }
     if (p.role === 'unload') return p.busy > 0 ? 'Putting parcels on the belt' : this.jam ? 'Waiting for the belt to start' : 'Waiting for the next parcel';

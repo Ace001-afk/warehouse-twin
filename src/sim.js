@@ -6,6 +6,7 @@ import { staff } from './staff.js';
 import { safety } from './safety.js';
 import { team } from './team.js';
 import { returns, placeSpot } from './returns.js';
+import { drill } from './drill.js';
 import { BASE, BAY_GAP, tidy } from './layout.js';
 export const DOCKS = [
   { code: 'LIS', city: 'Lisbon' }, { code: 'LYS', city: 'Lyon' }, { code: 'MXP', city: 'Milan' }, { code: 'VIE', city: 'Vienna' }, { code: 'PRG', city: 'Prague' },
@@ -223,6 +224,7 @@ export class Sim {
   charge(i) { const v = this.fleet[i]; v.wantCharge = true; }
 
   step(dt) {
+    if (this.drill) return this.stepDrill(dt); // the shift waits until everyone is back
     this.t += dt;
     this.spawnIn -= dt;
     if (FEED) this.feed(); else if (this.spawnIn <= 0) {
@@ -445,4 +447,4 @@ export class Sim {
     return { belt, risk, late, loc, qa: this.lines.qa.length, perHour: Math.round(recent.reduce((a, b) => a + b, 0) / n * 60), onTime: this.results.length ? this.results.filter(Boolean).length / this.results.length : 1, docked: this.trucks.filter(k => k.state === 'docked').length, fill: this.fill(), moving: this.fleet.filter(v => v.v > .05).length };
   }
 }
-Object.assign(Sim.prototype, incidents, safety, team, returns); Object.defineProperties(Sim.prototype, Object.getOwnPropertyDescriptors(staff));
+Object.assign(Sim.prototype, incidents, safety, team, returns, drill); Object.defineProperties(Sim.prototype, Object.getOwnPropertyDescriptors(staff));

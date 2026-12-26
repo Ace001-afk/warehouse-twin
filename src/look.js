@@ -1,4 +1,6 @@
 // Loading, materials and lighting. Static surfaces use baked light; moving things sample a baked light map of the floor area.
+import './sim.js';
+import { EXITS } from './drill.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -6,7 +8,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { wasAt, gapInPaint } from './reshape.js';
 
 export const SITE = ['racks_a', 'racks_b', 'floor', 'shell', 'roof', 'line', 'yard'];
-export const HOLE = 'if(vWP.x>59.2&&abs(vWP.z+17.)<1.5&&vWP.y<3.2&&vWP.y>-.02) discard;\n'; // the returns door in the east wall
+export const HOLE = 'if(vWP.x>59.2&&abs(vWP.z+17.)<1.5&&vWP.y<3.2&&vWP.y>-.02) discard;\n' + EXITS.map(e => `if(abs(vWP.${e.nx ? 'z' : 'x'}-(${e[e.nx ? 'z' : 'x'].toFixed(2)}))<.55&&(vWP.${e.nx ? 'x' : 'z'}-(${e[e.nx ? 'x' : 'z'].toFixed(2)}))*${(e.nx || e.nz).toFixed(1)}>-.6&&vWP.y<2.12&&vWP.y>-.02) discard;\n`).join(''); // the returns door in the east wall, and the emergency exits
 export const RANGE = { day: { racks_a: 4, racks_b: 4, line: 6, slots: 4, floor: 8, shell: 8, roof: 6, yard: 8, probe: 6 }, night: 3 };
 const FLOOR_UV = '.010401,.011469'; // how much of the floor's light map one metre takes
 const DIM = .62; // night shift runs on reduced lighting

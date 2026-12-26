@@ -54,6 +54,7 @@ export const incidents = {
   walkTo(c, x, z) { const P = []; if (c.x < WALK - .5) P.push({ x: c.x, z: SOUTH }); if (x >= WALK - .5) { if (c.x < WALK - .5) P.push({ x: WALK, z: SOUTH }); else P.push({ x: WALK, z: c.z }); P.push({ x: WALK, z }, { x, z }); } else { if (c.x >= WALK - .5) P.push({ x: WALK, z: c.z }, { x: WALK, z: SOUTH }); P.push({ x, z: SOUTH }, { x, z }); } return P; },
   // Two workers meeting on a walkway each keep to their right. How far to the side, in x and z.
   aside(c) {
+    if (this.drill) return [0, 0];
     const o = c.home && this.crew.find(o => o !== c); if (!o || !c.walking) return [0, 0]; const d = Math.hypot(o.x - c.x, o.z - c.z), t = Math.max(0, Math.min(1, (2.2 - d) / 1.4)), k = t * t * (3 - 2 * t);
     return o.walking ? [-Math.cos(c.h) * .27 * k, Math.sin(c.h) * .27 * k] : c.x > WALK - .5 ? [.5 * k, 0] : [-Math.cos(c.h) * .5 * k, Math.sin(c.h) * .5 * k];
   },

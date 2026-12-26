@@ -20,6 +20,8 @@ import { makeHistory } from './history.js';
 import { makeHeat } from './ops.js';
 import { makePeople, makeHazards } from './floor.js';
 import { makeBench } from './bench.js';
+import { PROPS } from './props.js';
+import { makeExits } from './exits.js';
 import { BELT, SPOT } from './returns.js';
 import { makeOverlay, makeRoutes, makeDrone, makePods, makeCCTV, makeMap } from './extras.js';
 
@@ -106,7 +108,7 @@ function stepParcels(dt, now) {
 const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.filter = 'blur(9px)'; x.fillStyle = '#000'; x.fillRect(24, 24, 80, 80); return new THREE.CanvasTexture(c); })();
 const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: .8, polygonOffset: true, polygonOffsetFactor: -4 });
 const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6), blobMat); m.rotation.x = -Math.PI / 2; m.position.y = .006; return m; };
-const fleet = [], trucks = [], stage = new Carrier(), station = new Carrier(), back = new Carrier(), drones = []; let people = null, hazards = null, bench = null;
+const fleet = [], trucks = [], stage = new Carrier(), station = new Carrier(), back = new Carrier(), drones = []; let people = null, hazards = null, bench = null, exits = null;
 function buildFleet(fork, amr, truck) {
   for (const r of [fork, amr]) r.traverse(o => { if (o.isMesh) look.live(o.material); }); truck.traverse(o => { if (o.isMesh) look.live(o.material, { truck: true }); });
   for (const v of sim.fleet) {
@@ -193,7 +195,7 @@ const where = s => { // focus point and box of a selection
   if (s.inc) { const q = sim.incidents.find(q => q.n === s.inc); if (!q) return null; if (q.kind === 'robot') return { ...where({ veh: q.veh }), h: -Math.PI / 2 }; return q.kind === 'belt' ? { p: V(-10, 1.35, 8), b: [2.2, 1.3, 1.3], ry: 0, h: 0 } : { p: V(q.x, .5, q.z), b: [3.4, 1.1, 3.3], ry: 0, h: -Math.PI / 2 }; }
   if (s.ret === 'area') return { p: V(54, .9, BELT.z - 1), b: [10, 1.8, 3.4], ry: 0, h: -.6 };
   if (s.ret) { const q = sim.back?.items.find(q => q.id === s.ret); if (!q) return null; if (q.at === 'robot') { const v = sim.fleet.find(v => v.bring?.includes(q.id)); return v ? where({ veh: v.i }) : null; } if (q.at === 'done') return q.slot === undefined ? null : { ...where({ slot: q.slot }), far: false }; const b = box(q).map(n => n * .8); return { p: V(q.view?.x ?? q.x, (q.view?.y ?? q.y) + b[2] / 2, q.view?.z ?? q.z), b: [b[0] + .05, b[2] + .05, b[1] + .05], ry: q.view?.ry ?? 0, h: 0 }; }
-  if (s.who !== undefined) { const p = sim.people[s.who]; return { p: V(p.x, .95, p.z), b: [.72, 1.9, .72], ry: p.h, h: p.base ?? p.h }; }
+  if (s.who !== undefined) { const p = sim.people[s.who]; return { p: V(p.x, .95 + (p.y || 0), p.z), b: [.72, 1.9, .72], ry: p.h, h: p.base ?? p.h }; }
   if (s.slot !== undefined) { const q = sim.slots[s.slot]; return { p: V(q.x, q.l * 1.75 + .78, q.z), b: [1.27, 1.56, 1.06], ry: 0, h: q.f % 2 ? 0 : Math.PI }; }
   if (s.veh !== undefined && sim.fleet[s.veh].kind === 'Drone') { const v = sim.fleet[s.veh]; return { p: V(v.x, v.y, v.z), b: [1.15, .34, 1.15], ry: v.h, h: v.h }; }
   if (s.veh !== undefined) { const v = sim.fleet[s.veh], f = v.kind === 'Forklift'; return { p: V(v.x + (f ? Math.sin(v.h) * .5 : 0), f ? 1.1 : .5, v.z + (f ? Math.cos(v.h) * .5 : 0)), b: f ? [1.3, 2.3, 3.6] : [.95, v.carry ? 1.7 : .4, 1.35], ry: v.h, h: v.base ?? v.h }; }
@@ -269,7 +271,7 @@ const fwd = $('#fwd'); fwd.onpointerdown = e => { e.preventDefault(); if (cam.or
 const tv = makeCCTV(renderer, scene, sim, lite), overlay = makeOverlay(scene, sim), heat = makeHeat(scene, sim, () => panel.safety.list()), routes = makeRoutes(scene); let pods = null, map = null;
 const steel = [];
 function option(k, v) { opt[k] = v; restock = true; for (const o of steel) o.visible = opt.color === 'goods' || opt.level < 0; overlay.update(opt.color, opt.level); heat.update(opt.heat); }
-function above() { tvOff(); select(null); press(null); mixIn(1.8); cam.fixed = null; cam.orbit = { c: V(8, 0, -20), az: .0, el: 1.16, d: innerWidth < innerHeight ? 150 : 100 }; }
+function above(all) { tvOff(); select(null); press(null); mixIn(1.8); cam.fixed = null; cam.orbit = { c: V(all ? 11 : 8, 0, all ? -14 : -20), az: .0, el: 1.16, d: (innerWidth < innerHeight ? 150 : 100) * (all ? 1.2 : 1) }; }
 let mode = 'day', dim = 1, roof = new THREE.Group(); const EXPO = { day: 1.25, night: 1.5 };
 export async function setLight(m) { await look.lightSet(m); mode = m; for (let i = 10; i >= 0; i--) { dim = i / 10; await new Promise(r => setTimeout(r, still ? 0 : 22)); } await look.setMode(m); air.night.value = m === 'night' ? 1 : 0; renderer.toneMappingExposure = EXPO[m]; lamps(m); for (let i = 0; i <= 10; i++) { dim = i / 10; await new Promise(r => setTimeout(r, still ? 0 : 30)); } }
 const heads = new THREE.Group(); function lamps(m) { heads.visible = m === 'night'; }
@@ -282,7 +284,7 @@ function size() { const w = canvas.parentElement.clientWidth, h = canvas.parentE
 function lens() { const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight; const f = frameOf(); camera.aspect = w / h; camera.fov = w / h < 1 ? 70 : 54; if (wide()) camera.setViewOffset(w, h, (f.r - f.l) / 2, (f.b - f.t) / 2, w, h); else if (h > w && (!$('#card').hidden || !$('#answer').hidden || !$('#safe').hidden)) camera.setViewOffset(w, h, 0, h * .17, w, h); else camera.clearViewOffset(); camera.updateProjectionMatrix(); }
 addEventListener('resize', size); let t0 = 0, slow = 0, last = 0, acc = 0, frames = 0, ui = 1, hb = 0; const perf = { fps: 0, tris: 0, calls: 0 };
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); const pace = past.pace; stepFleet(dt, now); stepParcels(dt * past.speed * pace, now); people.step(dt * pace, now); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt * pace : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);
+  const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); const pace = past.pace; stepFleet(dt, now); stepParcels(dt * past.speed * pace, now); people.step(dt * pace, now); exits.step(dt, now, still); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt * pace : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);
   if (acc > 1500) { perf.fps = Math.round(frames / acc * 1000); slow = perf.fps < 32 && now - t0 > 6000 && !document.hidden ? slow + 1 : 0; if (slow > 1 && ratio > .8) { ratio = Math.max(.8, ratio * .8); size(); slow = 0; } acc = frames = 0; }
   const w = where(sel); mark.visible = !!w && !w.far && !(sel.dock !== undefined && w.truck === false); if (mark.visible) { mark.position.copy(w.p); mark.rotation.y = w.ry; mark.scale.set(...w.b); mark.material.opacity = .75 + .25 * Math.sin(now / 260); }
   drawLit(now); hud.place(!sel && !lit.length && !opt.heat && !tv.on && !!cam.orbit && !cam.orbit.of && cam.orbit.d > 48, w && !tv.on ? [w.p.x, w.p.y, w.p.z] : null, now);
@@ -302,10 +304,9 @@ const AREAS = [
   { name: 'Outbound docks', at: [31, 5, 22], off: [54, -70], rows: () => { const t = next(); return [['Loading', sim.trucks.filter(t => t.state === 'docked').length + ' trucks'], ['Next to leave', t ? DOCKS[t.i].city : 'None']]; }, go: () => view('docks') },
   { name: 'Charging', at: [BAYS[0].x, 1.6, BAYS[0].z], off: [40, -60], minor: true, rows: () => [['Vehicles', sim.fleet.filter(v => v.kind !== 'Drone' && v.act === 'charge').length]], go: () => goAt(BAYS[0].x, BAYS[0].z) },
 ];
-const panel = makePanel({ sim, hud, past, highlight, goAt, above, lite, clock, select, goTo, view, setLight, dockText, goodsName: s => goodsOf(s.load), kindOf: s => KINDS[variant(s.load)], resize: () => lens(), mode: () => mode, option, opt, tv });
+const panel = makePanel({ sim, hud, past, exits: () => exits, highlight, goAt, above, lite, clock, select, goTo, view, setLight, dockText, goodsName: s => goodsOf(s.load), kindOf: s => KINDS[variant(s.load)], resize: () => lens(), mode: () => mode, option, opt, tv });
 
 // Large models for the bulk zone and the desks: name, x, z, turn, shadow width and depth.
-const PROPS = [['prop_drums', 49.4, -28.4, 0, 4.9, 3.5], ['prop_tanks', 54.6, -28.9, 0, 2.2, 1.1], ['prop_tanks', 57.4, -28.9, Math.PI, 2.2, 1.1], ['prop_barrels', 57.6, -25.2, Math.PI / 2, 2.3, 1.2], ['prop_timbercrates', 53.6, -25.0, 0, 2.4, 1], ['prop_pallets', 49.6, -22.6, 0, 5.2, 1.8], ['prop_handtrucks', 57.6, -14.4, .3, 1.7, .9], ['prop_palletjack', 47.2, -14.2, 1.5, 2, 1], ['prop_desk', -30.5, -25.0, -Math.PI / 2, 2.1, .9], ['prop_desk', -30.5, -54.4, -Math.PI / 2, 2.1, .9], ['prop_pallets', 49.6, -40.6, 0, 5.2, 1.8], ['prop_timbercrates', 55.6, -40.4, 0, 2.4, 1], ['prop_tanks', 57.4, -36.6, Math.PI / 2, 2.2, 1.1], ['prop_barrels', 48.4, -36.4, 0, 2.3, 1.2], ['prop_barrels', 48.4, -34.6, 0, 2.3, 1.2], ['prop_timbercrates', 53.4, -35.4, Math.PI / 2, 2.4, 1]];
 async function start() {
   META = await (await fetch('full/loads.json')).json(); const have = new Set(await fetch('models/index.json').then(r => r.ok ? r.json() : []).catch(() => [])), P = {};
   const packs = Promise.all([...have].filter(n => !(lite && n.startsWith('prop_'))).map(async n => { P[n] = await look.pack(n, lite ? 512 : n.startsWith('prop_') ? 1024 : 2048); }));
@@ -315,7 +316,7 @@ async function start() {
   const ra = site.getObjectByName('racks_a'); for (const d of [-12.8, -25.6]) { const c = ra.clone(); c.position.z += d; c.traverse(o => { o.matrixAutoUpdate = true; }); scene.add(c); steel.push(c); c.updateMatrixWorld(true); } steel.push(ra, site.getObjectByName('racks_b')); reshape(site, [[steel[1], 0], [steel[0], 2], [ra, 4], [steel[3], 6]]);
   const live = p => p.map(q => ({ geo: q.geo, mat: matOf(q, {}) })); if (P.pod0 && P.podbot) pods = makePods(scene, { hi: live(P.pod0.hi), lo: live(P.pod0.lo) }, live(P.podbot.hi), blobMat, () => tv.on ? tv.list[0].cam.position : camera.position);
   for (const [n, x, z, a, w, d] of PROPS) { if (!P[n]) continue; const g = new THREE.Group(); for (const q of live(P[n].hi)) g.add(new THREE.Mesh(q.geo, q.mat)); g.add(blob(w, d)); g.position.set(x, 0, z); g.rotation.y = a; scene.add(g); }
-  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
+  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); exits = makeExits(scene, look, sim, blobMat, lite, camera); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
   for (const x of [-46, -20, 6, 32, 58]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.3, .03, .6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 13, 9) })); m.position.set(x, 7.33, 52.6); heads.add(m); } scene.add(heads);
   loaded(.95, 'Turning on the lights'); await shown(300); await look.setMode('day'); renderer.toneMappingExposure = EXPO.day; lamps('day'); size(); view('overview'); cam.mix = null; stepCam(0); panel.init(); hud.addTags(AREAS, project); renderer.compile(scene, camera); tv.draw(c => placeRacks(c, true), true); restock = true; loaded(1, 'Ready'); await shown(); requestAnimationFrame(t => { t0 = last = t; hud.intro(cam.orbit); frame(t); });
   window.twin = { hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };

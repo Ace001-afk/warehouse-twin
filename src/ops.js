@@ -21,8 +21,11 @@ export function makeHeat(scene, sim, near) {
     vertexShader: 'uniform vec4 box;varying vec2 u;void main(){vec4 p=modelMatrix*vec4(position,1.);u=(p.xz-box.xy)/box.zw;gl_Position=projectionMatrix*viewMatrix*p;}',
     fragmentShader: 'uniform sampler2D t;uniform vec3 c[4];varying vec2 u;void main(){float v=texture2D(t,u).r;if(v<.03)discard;float k=v*3.;vec3 q=k<1.?mix(c[0],c[1],k):k<2.?mix(c[1],c[2],k-1.):mix(c[2],c[3],k-2.);gl_FragColor=vec4(q*.85,smoothstep(.03,.22,v)*.86);}' }));
   m.visible = false; m.frustumCulled = false; m.renderOrder = 1; scene.add(m);
-  return { mesh: m, update(kind) {
-    m.visible = !!kind; if (!kind) return; if (kind === 'near') { // each near miss is a soft spot about 3 m wide, a serious one twice as strong
+  return { mesh: m, update(kind, own) {
+    m.visible = !!kind; if (!kind) return; if (kind === 'crowd') { // where people had to wait in a fire drill
+      blur.fill(0); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const q = own[j * w + i]; if (q > .2) for (let b = Math.max(0, j - 2); b <= Math.min(h - 1, j + 2); b++) for (let a = Math.max(0, i - 2); a <= Math.min(w - 1, i + 2); a++) blur[b * w + a] += q * Math.exp(-((a - i) ** 2 + (b - j) ** 2) / 1.1); }
+      let top = 12; for (const v of blur) top = Math.max(top, v); for (let i = 0; i < N; i++) data[i * 4] = Math.min(255, Math.sqrt(blur[i] / top) * 255 * (blur[i] > .3)); tex.needsUpdate = true; return;
+    } if (kind === 'near') { // each near miss is a soft spot about 3 m wide, a serious one twice as strong
       blur.fill(0); for (const q of near()) { const w0 = q.gap < SERIOUS ? 2 : 1, X = (q.x - x0) / s - .5, Z = (q.z - z0) / s - .5; for (let j = Math.max(0, Math.floor(Z - 4)); j <= Math.min(h - 1, Z + 5); j++) for (let i = Math.max(0, Math.floor(X - 4)); i <= Math.min(w - 1, X + 5); i++) blur[j * w + i] += w0 * Math.exp(-((i - X) ** 2 + (j - Z) ** 2) / 2.4); }
       let top = 3; for (const v of blur) top = Math.max(top, v); for (let i = 0; i < N; i++) data[i * 4] = Math.min(255, Math.sqrt(blur[i] / top) * 255 * (blur[i] > .04)); tex.needsUpdate = true; return;
     } const H = sim.heat[kind]; let top = 0;
@@ -47,7 +50,7 @@ export function makeOps(A) {
   // ---- predictions
   const worker = new Worker('ahead.js', { type: 'module' }); setUp(worker, true); worker.onerror = e => { console.error(e.message); failed = true; busy = false; };
   worker.onmessage = e => { if (!e.data.result) return; busy = false; if (e.data.era !== past.era) return; P = e.data.result; P.ms = e.data.ms; draw(); };
-  function look() { busy = true; asked = sim.t; due = Infinity; const m = { seed: sim.seed, look: A.lite ? 2 : 3, era: past.era }; if (era !== past.era) { era = past.era; m.state = { ...sim }; sent = past.place; m.at = sent[0]; } else { const d = past.since(...sent); Object.assign(m, { steps: d.steps, acts: d.acts }); sent = [d.at, d.act]; } worker.postMessage(m); }
+  function look() { if (sim.drill) return; busy = true; asked = sim.t; due = Infinity; const m = { seed: sim.seed, look: A.lite ? 2 : 3, era: past.era }; if (era !== past.era) { era = past.era; m.state = { ...sim }; sent = past.place; m.at = sent[0]; } else { const d = past.since(...sent); Object.assign(m, { steps: d.steps, acts: d.acts }); sent = [d.at, d.act]; } worker.postMessage(m); }
   if (A.data?.link.on) A.data.link.sender = keep => { const rows = {}; for (const k in FEED.rows) rows[k] = FEED.rows[k].slice(keep); worker.postMessage({ rows, keep }); };
   past.acted = k => { pilot.acted(k); due = Math.min(due, performance.now() + 500); };
   const city = i => DOCKS[i].city, num = v => v < 9.5 && Math.abs(v - Math.round(v)) > .2 ? v.toFixed(1) : n0(v);
@@ -108,6 +111,6 @@ export function makeOps(A) {
   const pilot = makePilot(A, { open, service, leftText, redraw: () => draw(), get result() { return P; } }); let incs = 0;
   return { heat, pilot, sendWorker, held, get kind() { return kind; }, open, apply, energy, charging, service, leftText, get result() { return P; }, update(tab) {
     if (past.isLive && !failed && !busy && (sim.t - asked >= 60 || !P || performance.now() > due)) look(); if (sim.t < asked) asked = sim.t;
-    if (sim.incN !== incs) { incs = sim.incN; due = Math.min(due, performance.now() + 300); } pilot.update(); draw(); if (tab === 'equipment') gear(); if (kind && kind !== 'near' && beat++ % 5 === 0) spots(); if (past.isLive && sim.shiftEnd > ended) { ended = sim.shiftEnd; hud.toast('The shift has ended. Its report is ready: choose Shift report.'); }
+    if (sim.incN !== incs) { incs = sim.incN; due = Math.min(due, performance.now() + 300); } if (sim.drill) return; pilot.update(); draw(); if (tab === 'equipment') gear(); if (kind && kind !== 'near' && beat++ % 5 === 0) spots(); if (past.isLive && sim.shiftEnd > ended) { ended = sim.shiftEnd; hud.toast('The shift has ended. Its report is ready: choose Shift report.'); }
   } };
 }
