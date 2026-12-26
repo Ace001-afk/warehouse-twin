@@ -7,7 +7,6 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Live incidents: fallen boxes, a broken-down vehicle or a jammed belt. Traffic goes another way and a worker puts it right
 - Twenty staff load trucks, unload, pick and check labels and returns in step with the real parcels, and two more fix incidents
 - A best plan finder: set a goal, such as 98% on time at the lowest energy, and it searches 280 mixes of robots, forklifts and belt speed
-- Guided tour: a voice, captions and music explain every feature in about 3 minutes, while the camera and the pages follow along. Voice and music were made with AI (Higgsfield)
 - Weather and traffic: rain, storms and busy or jammed roads make trucks and inbound trailers late. See the delays, how the plan copes, and a test of six answers such as booking trucks early or keeping spare trucks
 - Fire drill: start the alarm and watch everyone walk to six exits, over the steps across the belts. It shows how long it takes, where people crowd and which exit matters most, with 22 to 120 people, blocked exits or marshals
 - Returns: a truck brings back what customers returned, checkers open each item, and it goes to the racks (a robot takes the pallet), to the maker or to recycling. The Returns page shows why things came back and lets you add checkers or start a rush
@@ -40,6 +39,6 @@ Open "Use your own data" and paste a link. It needs a heading row with an arriva
 Parcels and truck times come from the link. Vehicles, belts and workers are still simulated.
 
 
-Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node tourtest.mjs`, `node safetytest.mjs`, `node returnstest.mjs 7`, `node drilltest.mjs`, `node roadtest.mjs`, `node bettertest.mjs team`, `store` or `up`, `node layouttest.mjs jam`, `node livetest.mjs`.
+Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node safetytest.mjs`, `node returnstest.mjs 7`, `node drilltest.mjs`, `node roadtest.mjs`, `node bettertest.mjs team`, `store` or `up`, `node layouttest.mjs jam`, `node livetest.mjs`.
 
 Workers: body shapes, skeleton and weights come from [MakeHuman / MPFB2](https://github.com/makehumancommunity/mpfb2) (CC0, public domain). `tools/people.py` dresses them and writes `web/models/person_*.bin`; it needs `pip install bpy scipy pillow` and the `mpfb2` data folder, which is also inside the `anny` package on PyPI.
