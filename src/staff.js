@@ -24,6 +24,7 @@ export const staff = {
     if (p.role === 'unload') return p.busy > 0 ? 'Putting parcels on the belt' : this.jam ? 'Waiting for the belt to start' : 'Waiting for the next parcel';
     if (p.role === 'pick') return p.pose ? 'Moving goods to the pick belt' : 'Waiting for the next pallet';
     if (p.role === 'check') return p.on ? `Checking ${p.on}` : 'No labels to check';
+    if (p.role === 'back') return p.off ? 'Not on shift' : p.phase === 'check' ? `Checking ${p.on}` : p.phase === 'carry' ? `Sorting ${p.on}` : p.phase === 'home' ? 'Walking back to the bench' : 'Waiting for returns';
     if (p.role === 'lead') return this.jam ? 'At the stopped belt' : p.walking ? 'Walking along the main belt' : 'Checking the main belt';
     return p.walking ? 'Walking to the next pallets' : 'Counting pallets';
   },
@@ -34,6 +35,7 @@ export const staff = {
   },
   stepStaff(dt) {
     for (const p of this.staff) {
+      if (p.role === 'back') continue; // see returns.js
       p.busy = Math.max(0, p.busy - dt);
       if (p.role === 'load') { // beside the end of the dock lane, further back while there is no truck
         const t = this.trucks[p.dock], x = DOCKS[p.dock].x, here = t.state === 'docked' || (t.state === 'arriving' && t.back); if (t.load > p.seen) { p.n += t.load - p.seen; p.busy = 1.1; } p.seen = t.load;

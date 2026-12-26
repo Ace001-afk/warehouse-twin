@@ -1,6 +1,7 @@
 // Things that go wrong on the floor: fallen boxes, a broken-down vehicle, a jammed belt. A closed aisle gets no new traffic, vehicles on their way
 // to it are sent through another one, and a floor worker walks over to put it right. These are methods of Sim: import them through sim.js only.
 import { Route, DIM, overlap } from './traffic.js';
+import { SPOT } from './returns.js';
 import { AISLES, PASS, between, keepClear, RACK_X, WEST, EAST, LANE, FACES, DISPLAY } from './sim.js';
 const SOUTH = .15, WALK = 44.9, SIDE = -1.55, PACE = 1.9, MOUTH = 40.6; // painted walkways, the side of an aisle people keep to, walking speed, where an aisle meets the east lane
 export const WORK = { boxes: 40, robot: 45, belt: 25 }, NOTICE = 90; // seconds to put it right, and until staff notice by themselves
@@ -106,12 +107,14 @@ export const incidents = {
     const north = p => Math.abs(p.x - WEST) < .01 && Math.abs(wrap(p.h - Math.PI)) < .01 && !p.act && !p.g && !p.turn, was = AISLES.findIndex(z => Math.abs(P[e].z - z) < .05); let hi = e; while (hi > v.b && !north(P[hi])) hi--; if (!north(P[hi])) return false; let lo = hi; while (lo > v.b && north(P[lo - 1])) lo--; let c = lo; while (c <= hi && P[c].hold) c++; if (c > hi) return false;
     const lift = v.kind === 'Forklift', r = lift ? 2 : 1, busy = a => this.fleet.filter(o => o !== v && o.aim === a).length, can = AISLES.map((_, a) => a).filter(a => !shut.includes(a) && AISLES[a] < P[c].z - r - .3).sort((a, b) => busy(a) - busy(b)); if (!can.length) return false;
     const jobs = P.slice(c + 1).filter(p => p.act === 'put' || p.act === 'take'), take = jobs.find(p => p.act === 'take'), put = jobs.find(p => p.act === 'put'), S = p => this.slots[p.slot.i], free = s => can.includes(s.aisle) && !s.busy && !s.off, reach = s => s.l === 0 && s.x > -23 && s.x < 38, pick = L => L.length ? this.one(L) : null, load = s => this.fleet.filter(o => o !== v && o.aim === s.aisle).length, calm = L => { const m = Math.min(...L.map(load)); return L.filter(s => load(s) === m); };
+    const fetch = P.slice(c + 1).some(p => p.act === 'fetch'), by = fetch ? can.filter(q => AISLES[q] < SPOT.z - 2.4)[0] : null; if (by === undefined) return false; // on its way to the returns area first
     let a = can[0], A = null, B = null;
     if (lift && take) { const s = S(take); if (s.wrong === undefined) return false; this.moves.unshift(s.i); v.task = 'Going around, the aisle is closed'; }
-    else if (put) { const s = S(put), L = this.slots.filter(q => free(q) && !q.full && (lift || (reach(q) && q.x < 28))); A = pick(calm(L.filter(q => q.cat === s.cat))) ?? pick(calm(L)); if (!A) return false; a = A.aisle; s.busy = false; A.busy = true; for (const q of this.slots) if (q.wrong === s.i) q.wrong = A.i; }
+    else if (put) { const s = S(put), L = fetch && !shut.includes(s.aisle) ? [s] : this.slots.filter(q => free(q) && !q.full && (lift || (reach(q) && q.x < 28 && ((!v.bring && !fetch) || q.f % 2)))); A = pick(calm(L.filter(q => q.cat === s.cat))) ?? pick(calm(L)); if (!A) return false; a = A.aisle; s.busy = false; A.busy = true; for (const q of this.slots) if (q.wrong === s.i) q.wrong = A.i; }
     if (!lift && take) { B = pick(this.slots.filter(q => free(q) && q.full && reach(q) && q.wrong === undefined && (A ? q.aisle === a && q.x > A.x + between(a) : true)).filter((q, _, L) => A || load(q) === Math.min(...L.map(load)))); if (B) { B.busy = true; a = B.aisle; } S(take).busy = false; }
     const R = Object.create(Route.prototype), at = P[c]; Object.assign(R, { kind: v.kind, D: DIM[v.kind], x: at.x, z: at.z, h: at.h, s: at.s, P: P.slice(0, c + 1).map(p => ({ ...p })), todo: [], group: 0, groups: P.reduce((m, p) => Math.max(m, p.g || 0), 0) }); R.push(0, 1, {}); const T = this.tools(R, lift);
+    if (fetch) { R.to(WEST, AISLES[by], r); T.out(by, 1e3); this.fetchStop(R); T.west(); }
     R.to(WEST, AISLES[a], r); if (lift) { if (A) T.serve(A, 'put'); } else { if (A) T.beside(A, 'put'); if (B) T.beside(B, 'take'); } T.out(a, (B ?? A)?.x); if (B) T.home().act('drop'); else T.on();
-    v.path = keepClear(R.done(), v.kind); v.want = null; v.aim = a; v.plan = [A, B].filter(Boolean); v.detour = this.t; if (A) v.task = `Going around to ${A.id}`; else if (B) v.task = `Going around to ${B.id}`; const q = this.incidents.find(q => q.aisle === was); if (q && !q.rerouted.includes(v.i)) q.rerouted.push(v.i); return true;
+    v.path = keepClear(R.done(), v.kind); v.want = null; v.aim = by ?? a; v.plan = (fetch ? [B, A] : [A, B]).filter(Boolean); v.detour = this.t; if (fetch) v.task = 'Going around to the returns area'; else if (A) v.task = `Going around to ${A.id}`; else if (B) v.task = `Going around to ${B.id}`; const q = this.incidents.find(q => q.aisle === was); if (q && !q.rerouted.includes(v.i)) q.rerouted.push(v.i); return true;
   },
 };

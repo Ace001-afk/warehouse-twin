@@ -6,6 +6,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { wasAt, gapInPaint } from './reshape.js';
 
 export const SITE = ['racks_a', 'racks_b', 'floor', 'shell', 'roof', 'line', 'yard'];
+export const HOLE = 'if(vWP.x>59.2&&abs(vWP.z+17.)<1.5&&vWP.y<3.2&&vWP.y>-.02) discard;\n'; // the returns door in the east wall
 export const RANGE = { day: { racks_a: 4, racks_b: 4, line: 6, slots: 4, floor: 8, shell: 8, roof: 6, yard: 8, probe: 6 }, night: 3 };
 const FLOOR_UV = '.010401,.011469'; // how much of the floor's light map one metre takes
 const DIM = .62; // night shift runs on reduced lighting
@@ -50,6 +51,7 @@ export function makeLook(renderer, lite, tick) {
           vec3 rH=boxFix(reflectVec,vec3(-36.,0.,-3.6),vec3(60.,10.,22.),vec3(3.,2.4,4.6)); vec4 envMapColor=mix(textureCubeUV(envMap,rH,roughness),textureCubeUV(envAisle,aisleFix(reflectVec),roughness),smoothstep(-3.4,-5.6,vWP.z)*smoothstep(-26.5,-24.,vWP.x)*smoothstep(43.5,41.,vWP.x));`))
         .replace('#include <lights_fragment_maps>', maps + '\nradiance *= smoothstep(0., .55, dot(lightMapIrradiance, vec3(.333)) / 3.1416);');
       if (WAS && kind === 'concrete') f = f.replace('texture2D( lightMap, vLightMapUv )', 'texture2D( lightMap, vLightMapUv + (wasAt(vWP.xz)-vWP.xz)*vec2(' + FLOOR_UV + ') )'); if (WAS && name === 'floor' && kind !== 'concrete') f = f.replace('#include <map_fragment>', gapInPaint() + '\n#include <map_fragment>');
+      if (name === 'shell') f = f.replace('#include <map_fragment>', HOLE + '#include <map_fragment>');
       if (kind === 'concrete' || kind === 'asphalt') f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float g1=fbm(vWP.xz*.45), g2=fbm(vWP.xz*vec2(.7,3.1)+11.), g3=fbm(vWP.xz*1.7+40.), lane=0.;` + (kind === 'concrete' ? `
         float inA=smoothstep(-26.,-23.,vWP.x)*smoothstep(44.5,41.5,vWP.x)*step(-49.8,vWP.z)*step(vWP.z,-5.), q=fbm(vWP.xz*.8+3.)*.22-.1;
@@ -57,7 +59,7 @@ export function makeLook(renderer, lite, tick) {
         float stain=smoothstep(.62,.74,fbm(vWP.xz*.33+90.)); diffuseColor.rgb*=mix(.74,1.12,g1)*mix(1.,.72,min(lane,1.)*(.3+g2))*mix(1.,.80,stain*g3); roughnessFactor=clamp(roughnessFactor*mix(.55,1.35,g2)-lane*.05-stain*.05,.12,1.);`
         : `float dx=mod(vWP.x+3.,6.)-3.; lane=(exp(-pow((abs(dx)-1.0)/.22,2.))*smoothstep(52.,44.,vWP.z)*step(-3.,vWP.x)*step(vWP.x,57.)+exp(-pow((abs(vWP.z-60.)-1.0)/.3,2.)))*.8; diffuseColor.rgb*=mix(.62,1.06,g1)*mix(1.,.66,min(lane,1.)*(.4+g2)); roughnessFactor=clamp(roughnessFactor*mix(.8,1.15,g3),.3,1.);`));
       s.fragmentShader = f;
-    }; m.customProgramCacheKey = () => 'baked' + (name === 'yard') + (WAS ? name === 'floor' : '') + (kind === 'concrete' || kind === 'asphalt' ? kind : ''); return m;
+    }; m.customProgramCacheKey = () => 'baked' + (name === 'yard') + (name === 'shell') + (WAS ? name === 'floor' : '') + (kind === 'concrete' || kind === 'asphalt' ? kind : ''); return m;
   }
 
   function live(m, { slots = false, truck = false } = {}) { // anything that moves, or is instanced

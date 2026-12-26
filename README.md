@@ -5,8 +5,9 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Follow parcels, robots, forklifts, drones and trucks
 - Ask questions in plain words, rewind the shift, compare two plans
 - Live incidents: fallen boxes, a broken-down vehicle or a jammed belt. Traffic goes another way and a worker puts it right
-- Eighteen staff load trucks, unload, pick and check labels in step with the real parcels, and two more fix incidents
+- Twenty staff load trucks, unload, pick and check labels and returns in step with the real parcels, and two more fix incidents
 - A best plan finder: set a goal, such as 98% on time at the lowest energy, and it searches 280 mixes of robots, forklifts and belt speed
+- Returns: a truck brings back what customers returned, checkers open each item, and it goes to the racks (a robot takes the pallet), to the maker or to recycling. The Returns page shows why things came back and lets you add checkers or start a rush
 - Safety view: near misses between vehicles and people, as a floor heat map with the riskiest spots, and a before and after of slowing vehicles near people
 - Team planner: set loaders, pickers, checkers and wages, and find the cheapest team that still loads on time
 - Smarter storage: fast sellers in far aisles, the swaps that save the most driving, and a test of the result
@@ -36,4 +37,4 @@ Open "Use your own data" and paste a link. It needs a heading row with an arriva
 Parcels and truck times come from the link. Vehicles, belts and workers are still simulated.
 
 
-Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node safetytest.mjs`, `node bettertest.mjs team`, `store` or `up`, `node layouttest.mjs jam`, `node livetest.mjs`.
+Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node safetytest.mjs`, `node returnstest.mjs 7`, `node bettertest.mjs team`, `store` or `up`, `node layouttest.mjs jam`, `node livetest.mjs`.

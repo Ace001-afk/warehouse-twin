@@ -13,12 +13,14 @@ import { live } from './start.js';
 import { clockAt } from './live.js';
 import { loaded, shown, failed } from './loading.js';
 import { ahead } from './traffic.js';
-import { makeLook, SITE } from './look.js';
+import { makeLook, SITE, HOLE } from './look.js';
 import { makePanel } from './panel.js';
 import { makeHud, frameOf, wide } from './hud.js';
 import { makeHistory } from './history.js';
 import { makeHeat } from './ops.js';
 import { makePeople, makeHazards } from './floor.js';
+import { makeBench } from './bench.js';
+import { BELT, SPOT } from './returns.js';
 import { makeOverlay, makeRoutes, makeDrone, makePods, makeCCTV, makeMap } from './extras.js';
 
 const $ = s => document.querySelector(s), touch = matchMedia('(pointer: coarse)').matches, lite = touch || new URLSearchParams(location.search).has('lite');
@@ -36,8 +38,9 @@ const air = { night: { value: 0 } };
 const HZ = 'vec3 hz=mix(vec3(.95,1.15,1.36),vec3(.030,.036,.055),night);';
 const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: air, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec3 d;uniform float night;void main(){vec3 n=normalize(d);${HZ}vec3 z=mix(vec3(.16,.40,1.10),vec3(.006,.010,.024),night);float s=pow(max(dot(n,vec3(.196,.785,.588)),0.),220.)*8.*(1.-night);gl_FragColor=vec4(mix(hz,z,pow(clamp(n.y,0.,1.),.55))+s*vec3(1.,.93,.8),1.);}` })); scene.add(sky);
 const ground = new THREE.Mesh(new THREE.CircleGeometry(880, 48), new THREE.ShaderMaterial({ uniforms: air, vertexShader: 'varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}', fragmentShader: `varying vec3 w;uniform float night;
+  float slab(vec2 p){float dr=step(60.3,p.x)*step(p.x,98.)*step(abs(p.y+17.),3.4),co=step(86.2,p.x)*step(p.x,98.)*step(-17.,p.y)*step(p.y,-5.)*step(8.6,length(p-vec2(86.2,-5.)));return max(max(dr,co),step(abs(p.x-98.2),4.4));}
   float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-  void main(){${HZ}float n=vn(w.xz*.05)*.5+vn(w.xz*.31)*.3+vn(w.xz*2.3)*.2;vec3 c=mix(vec3(.10,.125,.045),vec3(.19,.19,.09),n);float a=smoothstep(54.2,54.5,w.z)*smoothstep(71.4,71.1,w.z);float e=max(step(abs(w.z-54.8),.09),step(abs(w.z-70.8),.09));float dash=step(abs(w.z-65.6),.08)*step(fract(w.x/6.),.5);c=mix(c,vec3(.085)*(.8+.4*n)+vec3(.5)*max(e,dash),a);
+  void main(){${HZ}float n=vn(w.xz*.05)*.5+vn(w.xz*.31)*.3+vn(w.xz*2.3)*.2;vec3 c=mix(vec3(.10,.125,.045),vec3(.19,.19,.09),n);float a=smoothstep(54.2,54.5,w.z)*smoothstep(71.4,71.1,w.z);float b=slab(w.xz)*(1.-a);c=mix(c,vec3(.085)*(.8+.4*n)+vec3(.5)*step(abs(w.x-98.2),.08)*step(fract(w.z/6.),.5),b);float e=max(step(abs(w.z-54.8),.09),step(abs(w.z-70.8),.09));float dash=step(abs(w.z-65.6),.08)*step(fract(w.x/6.),.5);c=mix(c,vec3(.085)*(.8+.4*n)+vec3(.5)*max(e,dash),a);
   c*=mix(vec3(2.3,2.3,2.2),vec3(.10,.10,.12),night);gl_FragColor=vec4(mix(c,hz,smoothstep(90.,420.,length(w-cameraPosition))),1.);}` })); ground.rotation.x = -Math.PI / 2; ground.position.y = -1.13; scene.add(ground);
 
 // ---------- goods: instanced pallets in two detail levels ----------
@@ -86,7 +89,7 @@ const box = p => { const d = META.parcels[kindOf(p)], k = clamp(p.w / .6, .85, 1
 function drawParcel(p, x, y, z, ry, k = 1, tilt = 0) { const s = par[kindOf(p)], b = box(p), d = META.parcels[kindOf(p)]; if (s.n >= PMAX) return; tmp.position.set(x, y + Math.abs(Math.sin(tilt)) * b[1] / 2, z); tmp.rotation.set(tilt, ry, 0, 'YXZ'); tmp.scale.set(b[0] / d[0] * k, b[2] / d[2] * k, b[1] / d[1] * k); tmp.updateMatrix(); tmp.matrix.toArray(s.matrix.array, s.n++ * 16); tmp.scale.setScalar(1); tmp.rotation.order = 'XYZ'; }
 const bay = i => [((i % 3) - 1) * .74, 1.105 + (Math.floor(i / 3) % 2) * .5, -(8.0 - Math.floor(i / 6) * 1.25)]; // place in the trailer, truck axes
 function stepParcels(dt, now) {
-  for (const s of par) s.n = 0; hazards.step(now, (b, x, y, z, ry, tilt) => drawParcel(b, x, y, z, ry, 1, tilt), still);
+  for (const s of par) s.n = 0; hazards.step(now, (b, x, y, z, ry, tilt) => drawParcel(b, x, y, z, ry, 1, tilt), still); bench.step(dt, drawParcel);
   for (const p of sim.parcels.values()) {
     if (p.state !== 'belt') continue; const v = p.view ??= { x: p.x, z: p.z, ry: p.ry, k: 0, on: p.line };
     if (Math.hypot(p.x - v.x, p.z - v.z) > 1.6) { v.x = p.x; v.z = p.z; v.ry = p.ry; v.k = 0; } v.x = p.x; v.z = p.z; v.k = Math.min(1, v.k + dt * 4);
@@ -103,7 +106,7 @@ function stepParcels(dt, now) {
 const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.filter = 'blur(9px)'; x.fillStyle = '#000'; x.fillRect(24, 24, 80, 80); return new THREE.CanvasTexture(c); })();
 const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: .8, polygonOffset: true, polygonOffsetFactor: -4 });
 const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6), blobMat); m.rotation.x = -Math.PI / 2; m.position.y = .006; return m; };
-const fleet = [], trucks = [], stage = new Carrier(), station = new Carrier(), back = new Carrier(), drones = []; let people = null, hazards = null;
+const fleet = [], trucks = [], stage = new Carrier(), station = new Carrier(), back = new Carrier(), drones = []; let people = null, hazards = null, bench = null;
 function buildFleet(fork, amr, truck) {
   for (const r of [fork, amr]) r.traverse(o => { if (o.isMesh) look.live(o.material); }); truck.traverse(o => { if (o.isMesh) look.live(o.material, { truck: true }); });
   for (const v of sim.fleet) {
@@ -133,7 +136,7 @@ function stepFleet(dt, now) {
       for (const [k, x] of [['rL', .4], ['rR', -.4]]) { const a = Math.atan2(sn, cs + sn * x / 1.12), w = P['wheel_' + k]; w.rotation.set(w.rotation.x - ((go - dh * x) * Math.cos(a) - dh * 1.12 * Math.sin(a)) / .235, a, 0, 'YXZ'); }
       if (v.carry) { root.updateMatrixWorld(); wp.set(0, y + .03, -FORK).applyMatrix4(root.matrixWorld); c.g.position.copy(wp); c.g.quaternion.copy(root.quaternion).multiply(FACE); }
     } else if (v.carry) {
-      const x = v.x + ((v.tx ?? v.x) - v.x) * r, z = v.z + ((v.tz ?? v.z) - v.z) * r; if (v.act === 'take') o.rel = yawOf(v.slot) - v.h; else if (v.act === 'put') o.rel = yawOf(v.slot) - v.h; else if (v.act === 'back' && v.plan[0]) o.rel = yawOf(v.plan[0]) - Math.PI / 2;
+      const x = v.x + ((v.tx ?? v.x) - v.x) * r, z = v.z + ((v.tz ?? v.z) - v.z) * r; if (v.act === 'take') o.rel = yawOf(v.slot) - v.h; else if (v.act === 'put') o.rel = yawOf(v.slot) - v.h; else if (v.act === 'fetch') o.rel = 0; else if (v.act === 'back' && v.plan[0]) o.rel = yawOf(v.plan[0]) - Math.PI / 2;
       c.g.position.set(x, .3 * (1 - smooth(r * 2.5 - 1.2)) + .01, z); c.g.rotation.set(0, v.h + (o.rel ?? 0), 0);
     }
     if (v.carry) { c.shadow.position.set(c.g.position.x, .008, c.g.position.z); c.shadow.visible = c.g.position.y < .8; c.shadow.rotation.z = c.g.rotation.y; }
@@ -171,7 +174,7 @@ function drawBoards() {
 // Outside walls, only shown to a camera standing in the yard (the baked walls face inwards so the building can be viewed from above).
 const facade = new THREE.Group();
 function buildFacade() {
-  const mat = look.make('wall', { live: {} }).clone(); mat.vertexColors = false; mat.userData = {}; look.live(mat); const add = (w, h, x, y, z, ry) => { const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 2, uv.getY(i) * h / 2); const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.rotation.y = ry; facade.add(m); };
+  const mat = look.make('wall', { live: {} }).clone(); mat.vertexColors = false; mat.userData = {}; look.live(mat); const was = mat.onBeforeCompile; mat.onBeforeCompile = s => { was(s); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', HOLE + '#include <map_fragment>'); }; mat.customProgramCacheKey = () => 'facade'; const add = (w, h, x, y, z, ry) => { const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 2, uv.getY(i) * h / 2); const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.rotation.y = ry; facade.add(m); };
   const e = [HALL.x0, ...DOCKS.flatMap(d => [d.x - 1.35, d.x + 1.35]), HALL.x1]; for (let i = 0; i < e.length; i += 2) add(e[i + 1] - e[i], 3.1, (e[i] + e[i + 1]) / 2, 1.55, 22.02, 0); add(96, 7.4, 12, 6.8, 22.02, 0); const L = HALL.z1 - HALL.z0, m = (HALL.z1 + HALL.z0) / 2; add(L, 11.6, 60.31, 4.7, m, Math.PI / 2); add(L, 11.6, -36.31, 4.7, m, -Math.PI / 2); add(96, 11.6, 12, 4.7, HALL.z0 - .3, Math.PI); facade.visible = false; scene.add(facade);
 }
 
@@ -188,6 +191,8 @@ let sel = null;
 const where = s => { // focus point and box of a selection
   if (!s) return null; if (s.parcel) { const p = sim.parcels.get(s.parcel); if (!p) return null; if (p.state !== 'belt') { const t = sim.trucks.find(t => t.ids.includes(p.id)); if (t && t.state !== 'docked') return { ...where({ dock: t.i }), far: true }; return { p: V(p.x, (p.y ?? 0) + .25, p.z), b: box(p), ry: 0, h: Math.PI, inside: true }; } const b = box(p); return { p: V(p.view?.x ?? p.x, BELT_Y + b[2] / 2, p.view?.z ?? p.z), b: [b[1] + .06, b[2] + .06, b[0] + .06], ry: Math.PI / 2 + jig(+p.id.slice(3)) * .16, h: p.ry }; }
   if (s.inc) { const q = sim.incidents.find(q => q.n === s.inc); if (!q) return null; if (q.kind === 'robot') return { ...where({ veh: q.veh }), h: -Math.PI / 2 }; return q.kind === 'belt' ? { p: V(-10, 1.35, 8), b: [2.2, 1.3, 1.3], ry: 0, h: 0 } : { p: V(q.x, .5, q.z), b: [3.4, 1.1, 3.3], ry: 0, h: -Math.PI / 2 }; }
+  if (s.ret === 'area') return { p: V(54, .9, BELT.z - 1), b: [10, 1.8, 3.4], ry: 0, h: -.6 };
+  if (s.ret) { const q = sim.back?.items.find(q => q.id === s.ret); if (!q) return null; if (q.at === 'robot') { const v = sim.fleet.find(v => v.bring?.includes(q.id)); return v ? where({ veh: v.i }) : null; } if (q.at === 'done') return q.slot === undefined ? null : { ...where({ slot: q.slot }), far: false }; const b = box(q).map(n => n * .8); return { p: V(q.view?.x ?? q.x, (q.view?.y ?? q.y) + b[2] / 2, q.view?.z ?? q.z), b: [b[0] + .05, b[2] + .05, b[1] + .05], ry: q.view?.ry ?? 0, h: 0 }; }
   if (s.who !== undefined) { const p = sim.people[s.who]; return { p: V(p.x, .95, p.z), b: [.72, 1.9, .72], ry: p.h, h: p.base ?? p.h }; }
   if (s.slot !== undefined) { const q = sim.slots[s.slot]; return { p: V(q.x, q.l * 1.75 + .78, q.z), b: [1.27, 1.56, 1.06], ry: 0, h: q.f % 2 ? 0 : Math.PI }; }
   if (s.veh !== undefined && sim.fleet[s.veh].kind === 'Drone') { const v = sim.fleet[s.veh]; return { p: V(v.x, v.y, v.z), b: [1.15, .34, 1.15], ry: v.h, h: v.h }; }
@@ -198,7 +203,7 @@ const ray = new THREE.Raycaster(), rb = new THREE.Box3(), ro = new THREE.Ray(), 
 function pick(e) {
   const r = canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera); let best = null, bd = 1e9; const grow = touch || cam.orbit ? .14 : .03;
   const test = (s, g = 0) => { const w = where(s); if (!w) return; tmp.position.copy(w.p); tmp.rotation.set(0, w.ry, 0); tmp.updateMatrix(); ro.copy(ray.ray).applyMatrix4(im.copy(tmp.matrix).invert()); rb.min.set(-w.b[0] / 2 - g, -w.b[1] / 2 - g, -w.b[2] / 2 - g); rb.max.copy(rb.min).negate(); if (ro.intersectBox(rb, hit)) { const d = hit.distanceTo(ro.origin); if (d < bd) { bd = d; best = s; } } };
-  for (const p of sim.parcels.values()) if (p.state === 'belt') test({ parcel: p.id }, grow); sim.incidents.forEach(q => test({ inc: q.n }, grow)); sim.people.forEach((_, i) => test({ who: i })); sim.fleet.forEach((_, i) => test({ veh: i }, grow)); sim.slots.forEach(s => { if (!s.gone && (opt.level < 0 || s.l === opt.level)) test({ slot: s.i }); }); sim.trucks.forEach((t, i) => { if (t.state !== 'away') test({ dock: i }); }); select(best, best && best.slot === undefined && best.dock === undefined && !cam.orbit);
+  for (const p of sim.parcels.values()) if (p.state === 'belt') test({ parcel: p.id }, grow); sim.incidents.forEach(q => test({ inc: q.n }, grow)); sim.back?.items.forEach(q => { if (q.at !== 'done' && q.at !== 'robot') test({ ret: q.id }, grow); }); sim.people.forEach((p, i) => { if (!p.off) test({ who: i }); }); sim.fleet.forEach((_, i) => test({ veh: i }, grow)); sim.slots.forEach(s => { if (!s.gone && (opt.level < 0 || s.l === opt.level)) test({ slot: s.i }); }); sim.trucks.forEach((t, i) => { if (t.state !== 'away') test({ dock: i }); }); select(best, best && best.slot === undefined && best.dock === undefined && !cam.orbit);
 }
 export function select(s, follow = false) { sel = s; if (!s && cam.orbit?.of) release(); mark.visible = false; if (s && follow) goTo(s); panel.card(s); }
 
@@ -223,8 +228,8 @@ const mixIn = (sec = 2) => { cam.mix = { p: camera.position.clone(), y: cam.yaw,
 const press = n => { document.querySelectorAll('#views [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === n)); hud.marks(); };
 export function view(n) { tv.on = n === 'cctv'; document.body.classList.toggle('tv', tv.on); if (tv.on) { release(); press(n); tv.fresh = true; return; } const v = VIEWS[n]; press(n); mixIn(); cam.fixed = null; if (v.orbit) cam.orbit = { ...v.orbit, c: v.orbit.c.clone(), d: v.orbit.d * (innerWidth < innerHeight ? 1.5 : 1) }; else { cam.orbit = null; cam.fixed = v; } }
 const tvOff = () => { tv.on = false; document.body.classList.remove('tv'); };
-function goAt(x, z) { tvOff(); press(null); mixIn(1.6); cam.fixed = null; cam.orbit = { c: V(clamp(x, -40, 64), 0, clamp(z, -56, 66)), az: cam.orbit?.of ? .5 : cam.orbit?.az ?? cam.yaw, el: .78, d: 26 }; }
-export function goTo(s) { const w = where(s); if (!w) return; tvOff(); press(null); mixIn(1.8); cam.fixed = null; const veh = s.veh !== undefined, dock = s.dock !== undefined; if (s.slot !== undefined) { cam.orbit = null; const z = w.h ? -1 : 1; cam.fixed = { p: w.p.clone().add(V(1.1, .35, z * 2.3)), t: w.p }; cam.fixed.p.y = Math.max(1.2, cam.fixed.p.y); return; }
+function goAt(x, z, d = 26) { tvOff(); press(null); mixIn(1.6); cam.fixed = null; cam.orbit = { c: V(clamp(x, -40, 64), 0, clamp(z, -56, 66)), az: cam.orbit?.of ? .5 : cam.orbit?.az ?? cam.yaw, el: d < 26 ? .62 : .78, d: d < 26 && innerWidth < innerHeight ? d * 1.5 : d }; }
+export function goTo(s) { const w = where(s); if (!w) return; if (s.ret === 'area') return goAt(52.4, -18.2, 17); tvOff(); press(null); mixIn(1.8); cam.fixed = null; const veh = s.veh !== undefined, dock = s.dock !== undefined; if (s.slot !== undefined) { cam.orbit = null; const z = w.h ? -1 : 1; cam.fixed = { p: w.p.clone().add(V(1.1, .35, z * 2.3)), t: w.p }; cam.fixed.p.y = Math.max(1.2, cam.fixed.p.y); return; }
   if (dock && sim.trucks[s.dock].state === 'docked') { cam.orbit = null; cam.fixed = { p: V(DOCKS[s.dock].x - 2.1, 2.3, 15.2), t: V(DOCKS[s.dock].x + .3, 1.0, 23) }; return; }
   cam.orbit = { of: s, c: w.p.clone(), az: 0, el: s.who !== undefined ? .3 : veh ? .42 : dock ? .3 : .55, d: s.inc ? 9 : s.who !== undefined ? 4.4 : veh ? 5.6 : dock ? 17 : 3.4, turn: s.inc || s.who !== undefined ? w.h + Math.PI : w.h }; }
 const release = () => { if (cam.orbit) { cam.orbit = null; } cam.fixed = null; cam.mix = null; press(null); };
@@ -300,7 +305,7 @@ const AREAS = [
 const panel = makePanel({ sim, hud, past, highlight, goAt, above, lite, clock, select, goTo, view, setLight, dockText, goodsName: s => goodsOf(s.load), kindOf: s => KINDS[variant(s.load)], resize: () => lens(), mode: () => mode, option, opt, tv });
 
 // Large models for the bulk zone and the desks: name, x, z, turn, shadow width and depth.
-const PROPS = [['prop_drums', 49.4, -28.4, 0, 4.9, 3.5], ['prop_tanks', 54.6, -28.9, 0, 2.2, 1.1], ['prop_tanks', 57.4, -28.9, Math.PI, 2.2, 1.1], ['prop_barrels', 57.6, -25.2, Math.PI / 2, 2.3, 1.2], ['prop_timbercrates', 53.6, -25.0, 0, 2.4, 1], ['prop_pallets', 49.6, -22.6, 0, 5.2, 1.8], ['prop_tug', 55.4, -21.0, Math.PI, 2.4, 1.8], ['prop_cart', 47.6, -17.2, 0, 1, 4.2], ['prop_handtrucks', 51.2, -15.4, .3, 1.7, .9], ['prop_palletjack', 54.2, -15.6, 1.2, 1, 2], ['prop_desk', -30.5, -25.0, -Math.PI / 2, 2.1, .9], ['prop_desk', -30.5, -54.4, -Math.PI / 2, 2.1, .9], ['prop_drums', 57.0, -17.6, Math.PI / 2, 4.9, 3.5], ['prop_pallets', 49.6, -40.6, 0, 5.2, 1.8], ['prop_timbercrates', 55.6, -40.4, 0, 2.4, 1], ['prop_tanks', 57.4, -36.6, Math.PI / 2, 2.2, 1.1], ['prop_barrels', 48.4, -36.4, 0, 2.3, 1.2], ['prop_barrels', 48.4, -34.6, 0, 2.3, 1.2], ['prop_timbercrates', 53.4, -35.4, Math.PI / 2, 2.4, 1]];
+const PROPS = [['prop_drums', 49.4, -28.4, 0, 4.9, 3.5], ['prop_tanks', 54.6, -28.9, 0, 2.2, 1.1], ['prop_tanks', 57.4, -28.9, Math.PI, 2.2, 1.1], ['prop_barrels', 57.6, -25.2, Math.PI / 2, 2.3, 1.2], ['prop_timbercrates', 53.6, -25.0, 0, 2.4, 1], ['prop_pallets', 49.6, -22.6, 0, 5.2, 1.8], ['prop_handtrucks', 57.6, -14.4, .3, 1.7, .9], ['prop_palletjack', 47.2, -14.2, 1.5, 2, 1], ['prop_desk', -30.5, -25.0, -Math.PI / 2, 2.1, .9], ['prop_desk', -30.5, -54.4, -Math.PI / 2, 2.1, .9], ['prop_pallets', 49.6, -40.6, 0, 5.2, 1.8], ['prop_timbercrates', 55.6, -40.4, 0, 2.4, 1], ['prop_tanks', 57.4, -36.6, Math.PI / 2, 2.2, 1.1], ['prop_barrels', 48.4, -36.4, 0, 2.3, 1.2], ['prop_barrels', 48.4, -34.6, 0, 2.3, 1.2], ['prop_timbercrates', 53.4, -35.4, Math.PI / 2, 2.4, 1]];
 async function start() {
   META = await (await fetch('full/loads.json')).json(); const have = new Set(await fetch('models/index.json').then(r => r.ok ? r.json() : []).catch(() => [])), P = {};
   const packs = Promise.all([...have].filter(n => !(lite && n.startsWith('prop_'))).map(async n => { P[n] = await look.pack(n, lite ? 512 : n.startsWith('prop_') ? 1024 : 2048); }));
@@ -310,7 +315,7 @@ async function start() {
   const ra = site.getObjectByName('racks_a'); for (const d of [-12.8, -25.6]) { const c = ra.clone(); c.position.z += d; c.traverse(o => { o.matrixAutoUpdate = true; }); scene.add(c); steel.push(c); c.updateMatrixWorld(true); } steel.push(ra, site.getObjectByName('racks_b')); reshape(site, [[steel[1], 0], [steel[0], 2], [ra, 4], [steel[3], 6]]);
   const live = p => p.map(q => ({ geo: q.geo, mat: matOf(q, {}) })); if (P.pod0 && P.podbot) pods = makePods(scene, { hi: live(P.pod0.hi), lo: live(P.pod0.lo) }, live(P.podbot.hi), blobMat, () => tv.on ? tv.list[0].cam.position : camera.position);
   for (const [n, x, z, a, w, d] of PROPS) { if (!P[n]) continue; const g = new THREE.Group(); for (const q of live(P[n].hi)) g.add(new THREE.Mesh(q.geo, q.mat)); g.add(blob(w, d)); g.position.set(x, 0, z); g.rotation.y = a; scene.add(g); }
-  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite); hazards = makeHazards(scene, look, sim); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
+  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
   for (const x of [-46, -20, 6, 32, 58]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.3, .03, .6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 13, 9) })); m.position.set(x, 7.33, 52.6); heads.add(m); } scene.add(heads);
   loaded(.95, 'Turning on the lights'); await shown(300); await look.setMode('day'); renderer.toneMappingExposure = EXPO.day; lamps('day'); size(); view('overview'); cam.mix = null; stepCam(0); panel.init(); hud.addTags(AREAS, project); renderer.compile(scene, camera); tv.draw(c => placeRacks(c, true), true); restock = true; loaded(1, 'Ready'); await shown(); requestAnimationFrame(t => { t0 = last = t; hud.intro(cam.orbit); frame(t); });
   window.twin = { hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };

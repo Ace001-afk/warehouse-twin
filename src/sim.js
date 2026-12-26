@@ -5,6 +5,7 @@ import { incidents } from './incidents.js';
 import { staff } from './staff.js';
 import { safety } from './safety.js';
 import { team } from './team.js';
+import { returns, placeSpot } from './returns.js';
 import { BASE, BAY_GAP, tidy } from './layout.js';
 export const DOCKS = [
   { code: 'LIS', city: 'Lisbon' }, { code: 'LYS', city: 'Lyon' }, { code: 'MXP', city: 'Milan' }, { code: 'VIE', city: 'Vienna' }, { code: 'PRG', city: 'Prague' },
@@ -12,7 +13,7 @@ export const DOCKS = [
 ].map((d, i) => ({ ...d, i, x: i * 6 }));
 const CITIES = DOCKS.map(d => ({ code: d.code, city: d.city })), DOOR = BASE.docks.slice(); // DOOR: destination to dock door
 const signs = () => LAYOUT.docks.forEach((c, i) => { DOOR[c] = i; DOCKS[i].code = CITIES[c].code; DOCKS[i].city = FEED ? FEED.docks[c] : CITIES[c].city; });
-export const useFeed = (f, day) => { setFeed(f, day); signs(); }, doorOf = c => DOOR[c];
+export const useFeed = (f, day) => { setFeed(f, day); signs(); }, doorOf = c => DOOR[c], FEED_ON = () => !!FEED;
 
 export const DISPLAY = 6; // displayed seconds per simulated second
 export const FORK = 1.62; // forklift centre to load centre
@@ -30,7 +31,7 @@ export const BAYS = [], PADS = [{ x: 46, z: -7.6 }, { x: 46, z: -10.0 }];
 export let LAYOUT = BASE, PASS = null;
 export function setLayout(L) {
   LAYOUT = tidy(L ?? BASE); ROWS_Z.splice(0, ROWS_Z.length, ...LAYOUT.rows); AISLES.splice(0, AISLES.length, ...ROWS_Z.slice(1).map((z, i) => +((z + ROWS_Z[i]) / 2).toFixed(2)));
-  BAYS.splice(0, BAYS.length, ...Array.from({ length: LAYOUT.bays.n }, (_, i) => ({ x: -34.2, z: LAYOUT.bays.z - i * BAY_GAP }))); PASS = LAYOUT.pass === null ? null : { bay: LAYOUT.pass, x: +(RACK_X + (LAYOUT.pass * 2 + 1) * POS_W).toFixed(2) }; signs();
+  BAYS.splice(0, BAYS.length, ...Array.from({ length: LAYOUT.bays.n }, (_, i) => ({ x: -34.2, z: LAYOUT.bays.z - i * BAY_GAP }))); PASS = LAYOUT.pass === null ? null : { bay: LAYOUT.pass, x: +(RACK_X + (LAYOUT.pass * 2 + 1) * POS_W).toFixed(2) }; signs(); placeSpot();
 }
 setLayout(BASE);
 // How far a robot moves to the side to stop beside a rack in this aisle, and the metres it takes for that.
@@ -88,7 +89,7 @@ export function truckPose(dx, u) {
 export const GRID = { s: 1.5, w: 64, h: 53, x0: HALL.x0, z0: HALL.z0 }, SHIFT = 4800; // a shift is 8 displayed hours
 const own = n => { const x = Math.sin(n * 91.7 + 2.3) * 43758.5453; return x - Math.floor(x); }; // fixed per machine, apart from the shift's own chance
 export const KWH = { Forklift: 24, Robot: 2.4, Drone: .3 }; // battery size
-const U_ROAD = ROAD_Z - TURN_R - DOCK_Z + TURN_R * Math.PI / 2;
+export const U_ROAD = ROAD_Z - TURN_R - DOCK_Z + TURN_R * Math.PI / 2;
 
 export class Sim {
   // plan: the settings a what-if run may change. sameDay: parcels and trucks no longer depend on what the vehicles do, so two plans meet the same shift.
@@ -100,7 +101,7 @@ export class Sim {
     this.r = seed; this.t = 0; this.next = 48210; this.parcels = new Map(); this.done = [];
     this.lines = {}; for (const k in LINES) this.lines[k] = [];
     this.surge = false; this.jam = null; this.spawnIn = 0; this.laneTurn = 0; this.yard = null;
-    this.giveWay = []; this.results = []; this.buckets = []; this.bucketT = 0; this.bucketN = 0; this.shipped = 0; this.trucksOut = 0; this.lateBy = DOCKS.map(() => 0); this.startCrew(); this.startStaff(); this.startSafety(); this.startTeam();
+    this.giveWay = []; this.results = []; this.buckets = []; this.bucketT = 0; this.bucketN = 0; this.shipped = 0; this.trucksOut = 0; this.lateBy = DOCKS.map(() => 0); this.startCrew(); this.startStaff(); this.startSafety(); this.startTeam(); this.startReturns();
     this.log = []; this.dirtySlots = new Set(); this.pickQueue = 0; this.moves = []; this.scans = []; this.nextWrong = 20;
     this.trucks = DOCKS.map((d, i) => ({ i, id: 'TR-' + (301 + i), state: 'docked', u: 0, x: 0, load: 0, cutoff: this.leaves(i, 45 + (i * 7 % 10) * 26), held: false, go: false, timer: 0, ids: [] }));
     this.truckNo = 311;
@@ -280,7 +281,7 @@ export class Sim {
         p.events.push([this.t, `Corrected and carried to dock ${p.dest + 1}`]); this.note(`${p.id} corrected and sent to dock ${p.dest + 1}`, 'good', p.id); this.place(p);
       }
     }
-    if (this.team) this.stepTeam(dt); this.stepTrucks(dt); this.stepIncidents(dt); this.stepFleet(dt); this.stepStaff(dt); this.stepSafety(); this.meter(dt);
+    if (this.team) this.stepTeam(dt); this.stepTrucks(dt); this.stepIncidents(dt); this.stepFleet(dt); this.stepStaff(dt); this.stepReturns(dt); this.stepSafety(); this.meter(dt);
     this.bucketT += dt; if (this.bucketT >= 10) { this.buckets.push(this.bucketN); if (this.buckets.length > 30) this.buckets.shift(); this.tenN += this.bucketN; this.bucketN = 0; this.bucketT -= 10; this.beat = (this.beat || 0) + 1; if (this.beat % 10 === 0) { this.tens.push(this.tenN); this.tenN = 0; } for (const k in this.heat) { const a = this.heat[k]; for (let i = 0; i < a.length; i++) a[i] *= .9622; } }
   }
 
@@ -352,6 +353,7 @@ export class Sim {
       const s = claim(this.pickOf(c)); v.next = this.newLoad(s.cat); v.trips++; v.task = `Putting away to ${s.id}`;
       R.to(STAGE_X + FORK - DIM.Forklift.axle, LANE).lock(() => R.act('stage').pivot(Math.PI)).to(STAGE_X + FORK - DIM.Forklift.axle, -4.2, 1.5).to(WEST, -4.2, 1.5, .7); into(a); serve(s, 'put'); out(a, s.x); on(); return go();
     }
+    if (this.returnTrip(v, R, { beside, out, on, west, home, leave }, shut, load)) return go();
     const reach = s => s.l === 0 && s.x > -23 && s.x < 38, s = this.plans.demand ? this.order(load, shut) : this.pickOf(this.slots.filter(s => open(s) && s.full && reach(s))); if (!s) { v.wait = 3; return; } a = s.aisle;
     claim(s); v.trips++; const e = spur && this.fill() < .86 && this.pickOf(this.slots.filter(q => open(q) && !q.full && reach(q) && q.x < s.x - between(a)));
     if (e) { claim(e); v.next = this.newLoad(e.cat); R.act('back'); v.task = `Returning a pallet to ${e.id}`; } else v.task = `Picking from ${s.id}`;
@@ -380,6 +382,7 @@ export class Sim {
     if (v.act === 'charge') { v.task = `Charging at charger ${v.bay + 1}`; v.wantCharge = false; if (go('battery', 96, 2.6)) { v.task = 'Back to work'; this.note(`${v.id} charged and back to work`, 'good', { veh: v.i }); end(); } return; }
     if (v.act === 'stage') { v.carry = true; v.cargo = v.next; if (go('lift', CARRY, .3)) end(); return; }
     if (v.act === 'back') { if (!v.ph) { v.ph = 1; v.reach = 1; v.carry = true; v.cargo = v.next; v.tx = v.x - 1.8; v.tz = v.z; } if (go('reach', 0, .5)) end(); return; }
+    if (v.act === 'fetch') return this.handleFetch(v, dt);
     if (v.act === 'drop') {
       v.tx = v.x + 1.9; v.tz = v.z;
       if (go('reach', 1, .5)) { v.carry = false; v.reach = 0; this.station = { load: v.cargo }; this.made.picks++; this.pickQueue = Math.min(8, this.pickQueue + 2); end(); }
@@ -391,7 +394,7 @@ export class Sim {
       if (go('lift', s.put ? up + .12 : up, 1)) { v.lifts++; end(); } return;
     }
     if (v.act === 'lower') { if (go('lift', v.carry ? CARRY : 0, 1.2)) end(); return; }
-    const S = this.slots[s.i], store = () => { v.carry = false; S.full = true; S.load = v.cargo; S.days = 0; S.busy = false; this.dirtySlots.add(S.i); }, fetch = () => { v.carry = true; v.cargo = S.load; v.from = S.i; S.full = S.busy = false; if (S.wrong !== undefined) { S.wrong = undefined; S.found = S.fixing = false; } this.dirtySlots.add(S.i); };
+    const S = this.slots[s.i], store = () => { v.carry = false; S.full = true; S.load = v.cargo; S.days = 0; S.busy = false; this.dirtySlots.add(S.i); S.back = 0; if (v.bring) this.returnStored(v, S); }, fetch = () => { v.carry = true; v.cargo = S.load; v.from = S.i; S.full = S.busy = false; if (S.wrong !== undefined) { S.wrong = undefined; S.found = S.fixing = false; } this.dirtySlots.add(S.i); };
     if (fork) {
       if (put) { if (go('lift', up - .06, .3)) { store(); this.made.stored++; v.task = 'Returning for next pallet'; end(); } return; }
       if (!v.ph) { v.ph = 1; fetch(); } if (go('lift', up + .12, .3)) end(); return;
@@ -431,6 +434,7 @@ export class Sim {
     if (this.jam && !this.incidents.some(q => q.kind === 'belt')) F.push({ sev: 'late', t: this.jam.t, text: 'Belt stopped at the scanner', act: 'jam' });
     for (const s of this.slots) if (s.found) F.push({ sev: 'late', t: s.foundAt, text: `Pallet in ${s.id} belongs in ${this.slots[s.wrong].id}`, sel: { slot: s.i }, act: s.fixing ? null : 'move' });
     for (const v of this.fleet) if (v.kind !== 'Drone' && v.battery < 20 && v.act !== 'charge' && !v.down) F.push({ sev: 'risk', t: v.lowAt ?? 0, text: `${v.id} battery at ${Math.round(v.battery)}%`, sel: { veh: v.i }, act: v.bay === undefined && !v.wantCharge ? 'charge' : null });
+    const back = this.returnFault(); if (back) F.push(back);
     for (const p of this.lines.qa) F.push({ sev: 'check', t: p.qaT, text: `${p.id}: ${p.fault?.toLowerCase() ?? 'corrected'}`, sel: { parcel: p.id }, act: p.fixed ? null : 'label' });
     for (const p of this.parcels.values()) if (p.state === 'belt' && this.status(p) === 'late') F.push({ sev: 'late', t: p.promise, text: `${p.id} will miss its due time`, sel: { parcel: p.id } });
     return F;
@@ -441,4 +445,4 @@ export class Sim {
     return { belt, risk, late, loc, qa: this.lines.qa.length, perHour: Math.round(recent.reduce((a, b) => a + b, 0) / n * 60), onTime: this.results.length ? this.results.filter(Boolean).length / this.results.length : 1, docked: this.trucks.filter(k => k.state === 'docked').length, fill: this.fill(), moving: this.fleet.filter(v => v.v > .05).length };
   }
 }
-Object.assign(Sim.prototype, incidents, safety, team); Object.defineProperties(Sim.prototype, Object.getOwnPropertyDescriptors(staff));
+Object.assign(Sim.prototype, incidents, safety, team, returns); Object.defineProperties(Sim.prototype, Object.getOwnPropertyDescriptors(staff));

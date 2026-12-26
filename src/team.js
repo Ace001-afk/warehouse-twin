@@ -2,7 +2,7 @@
 // nothing here runs, and the live shift stays as it is. People work in displayed time, so a parcel that takes 15 s takes 15 s on the clock.
 // Also here: robots that follow customer orders (plans.demand) and one belt standing still (plans.halt). Methods of Sim: import through sim.js only.
 import { LINES, DISPLAY, CAP } from './sim.js';
-export const TEAM = { load: 10, pick: 1, check: 2 }, OTHERS = { unload: 3, more: 4 }; // more: supervisor, stock clerk and the two who fix incidents
+export const TEAM = { load: 10, pick: 1, check: 2 }, OTHERS = { unload: 3, more: 4, back: 2 }; // more: supervisor, stock clerk and the two who fix incidents. back: people who check returns
 export const TIMES = { load: 15, pick: 25, check: 180 }; // displayed seconds for each parcel
 const WALK = 6 / 1.2 / 6, RESTOCK = 250; // one dock further (6 m) at 1.2 m/s, in simulated seconds of 6 displayed ones. RESTOCK: seconds until a picked location is filled again from the levels above
 
