@@ -39,3 +39,5 @@ Parcels and truck times come from the link. Vehicles, belts and workers are stil
 
 
 Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node safetytest.mjs`, `node returnstest.mjs 7`, `node drilltest.mjs`, `node bettertest.mjs team`, `store` or `up`, `node layouttest.mjs jam`, `node livetest.mjs`.
+
+Workers: body shapes, skeleton and weights come from [MakeHuman / MPFB2](https://github.com/makehumancommunity/mpfb2) (CC0, public domain). `tools/people.py` dresses them and writes `web/models/person_*.bin`; it needs `pip install bpy scipy pillow` and the `mpfb2` data folder, which is also inside the `anny` package on PyPI.

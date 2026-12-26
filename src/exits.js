@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EXITS, STEPS, TOP, RUN, DECK, LEN, DOOR, GROUND } from './drill.js';
-import { makePeople } from './floor.js';
+import { makePeople } from './crew.js';
 import { makeHeat } from './ops.js';
 const YELLOW = 0xd9a514, STEEL = 0x8d969b, DARK = 0x2a2f33, GREEN = 0x0b7a43, HIGH = 2.12;
 
-export function makeExits(scene, look, sim, blobMat, lite, camera) {
+export function makeExits(scene, look, sim, blobMat, lite, camera, crew) {
   const col = new THREE.Color(), L = [], box = (x, y, z, w, h, d, c, turn) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(), n = g.attributes.position.count, a = new Float32Array(n * 3); col.set(c); for (let i = 0; i < n; i++) col.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); if (turn) g.rotateZ(turn); g.translate(x, y, z); return g; };
   const mat = look.live(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .1 })), rail = (list, x0, y0, x1, y1, z, c) => { const l = Math.hypot(x1 - x0, y1 - y0); list.push(box((x0 + x1) / 2, (y0 + y1) / 2, z, l, .045, .045, c, Math.atan2(y1 - y0, x1 - x0))); };
   // one set of steps, walked along x
@@ -25,7 +25,7 @@ export function makeExits(scene, look, sim, blobMat, lite, camera) {
     const lit = new THREE.MeshBasicMaterial({ map: exitSign }), sign = add(new THREE.PlaneGeometry(1.3, .447), lit, 0, HIGH + .5, -.06); sign.rotation.y = Math.PI; add(lampGeo, lampMat, .95, HIGH + .5, -.08); const board = add(new THREE.PlaneGeometry(.9, .9), new THREE.MeshBasicMaterial({ map: meet, side: THREE.DoubleSide }), 0, GROUND + 2.3, 6.2); board.rotation.y = 0; add(post, bar, 0, GROUND + 1.1, 6.24); return { hinge, lit, open: 0 };
   });
   for (const [x, z] of [[-14, .4], [20, .4], [54, .4]]) { const o = new THREE.Mesh(lampGeo, lampMat); o.position.set(x, 3.2, z); scene.add(o); }
-  const visitors = makePeople(scene, look, sim, blobMat, lite, () => sim.drill?.guests ?? [], 98), heat = makeHeat(scene, sim, null);
+  const visitors = makePeople(scene, look, sim, blobMat, lite, camera, crew, () => sim.drill?.guests ?? [], 98), heat = makeHeat(scene, sim, null);
   const N = 122, dots = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthTest: false, depthWrite: false }), N), WAIT = new THREE.Color(0xe9eef2), GO = new THREE.Color(0x1fd8ae), SLOW = new THREE.Color(0xff5a3c), SAFE = new THREE.Color(0x6aa9ff); dots.frustumCulled = false; dots.renderOrder = 3; for (let i = 0; i < N; i++) dots.setColorAt(i, WAIT); scene.add(dots); let beat = 0;
   const shut = () => sim.drill?.shut ?? out.shut, out = { shut: [], show: false, step(dt, now, still) {
     const D = sim.drill, on = !!D && D.back === null, S = shut(); lampMat.color.copy(on && !D.over && (still || now % 900 < 450) ? hot : cold); doors.forEach((d, i) => { const c = S.includes(i), want = D && !c ? 1.75 : 0; d.open += Math.sign(want - d.open) * Math.min(Math.abs(want - d.open), dt * 3); d.hinge.rotation.y = -d.open; const m = c ? shutSign : exitSign; if (d.lit.map !== m) d.lit.map = m; });

@@ -18,7 +18,8 @@ import { makePanel } from './panel.js';
 import { makeHud, frameOf, wide } from './hud.js';
 import { makeHistory } from './history.js';
 import { makeHeat } from './ops.js';
-import { makePeople, makeHazards } from './floor.js';
+import { makeHazards } from './floor.js';
+import { makePeople, loadCrew } from './crew.js';
 import { makeBench } from './bench.js';
 import { PROPS } from './props.js';
 import { makeExits } from './exits.js';
@@ -29,7 +30,7 @@ const $ = s => document.querySelector(s), touch = matchMedia('(pointer: coarse)'
 const canvas = $('#view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.info.autoReset = false;
 let ratio = Math.min(devicePixelRatio, lite ? 1.5 : 2); renderer.toneMapping = THREE.AgXToneMapping;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(54, 1, .08, 1200), V = (x, y, z) => new THREE.Vector3(x, y, z);
-const total = lite ? 47 : 57; let done = 0; const tick = () => { done++; if (done <= total) loaded(done / total * .9, 'Loading racks, trucks and goods'); }; // how many files there are to load; the last tenth is for building the scene
+const total = lite ? 51 : 61; let done = 0; const tick = () => { done++; if (done <= total) loaded(done / total * .9, 'Loading racks, trucks and goods'); }; // how many files there are to load; the last tenth is for building the scene
 const look = makeLook(renderer, lite, tick), sim = new Sim(7), past = makeHistory(sim), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 for (let i = live ? Math.round(clockAt(live.S.feed, Date.now()) * 30) : 2700; i > 0; i--) sim.step(1 / 30); // open on a working shift, not an empty building
 if (!live) sim.setRisk(true, true); // no made-up incidents between real parcels
@@ -309,14 +310,14 @@ const panel = makePanel({ sim, hud, past, exits: () => exits, highlight, goAt, a
 // Large models for the bulk zone and the desks: name, x, z, turn, shadow width and depth.
 async function start() {
   META = await (await fetch('full/loads.json')).json(); const have = new Set(await fetch('models/index.json').then(r => r.ok ? r.json() : []).catch(() => [])), P = {};
-  const packs = Promise.all([...have].filter(n => !(lite && n.startsWith('prop_'))).map(async n => { P[n] = await look.pack(n, lite ? 512 : n.startsWith('prop_') ? 1024 : 2048); }));
+  const crewed = loadCrew(tick), packs = Promise.all([...have].filter(n => !(lite && n.startsWith('prop_'))).map(async n => { P[n] = await look.pack(n, lite ? 512 : n.startsWith('prop_') ? 1024 : 2048); }));
   const [, site, props, kit, fork, amr, truck] = await Promise.all([look.materials(), look.glb('full/site.glb'), look.glb('full/props.glb'), look.glb('full/loads.glb'), look.glb('forklift.glb'), look.glb('full/amr.glb'), look.glb('full/truck.glb'), look.lightSet('day')]);
   for (const n of SITE) site.getObjectByName(n).traverse(o => { if (o.isMesh) { o.material = look.make(look.clean(o.material), { static: n }); o.updateMatrixWorld(); o.matrixAutoUpdate = false; } }); scene.add(site); roof = site.getObjectByName('roof');
-  loaded(.9, 'Building the warehouse'); await shown(300); props.traverse(o => { if (o.isMesh) look.live(o.material); }); scene.add(props); readKit(kit); await packs; for (const n in P) if (n.startsWith('load_')) { KIT[n + '_hi'] = P[n].hi; KIT[n + '_lo'] = P[n].lo; } sortKinds();
+  loaded(.9, 'Building the warehouse'); await shown(300); props.traverse(o => { if (o.isMesh) look.live(o.material); }); scene.add(props); readKit(kit); await packs; const crew = await crewed; for (const n in P) if (n.startsWith('load_')) { KIT[n + '_hi'] = P[n].hi; KIT[n + '_lo'] = P[n].lo; } sortKinds();
   const ra = site.getObjectByName('racks_a'); for (const d of [-12.8, -25.6]) { const c = ra.clone(); c.position.z += d; c.traverse(o => { o.matrixAutoUpdate = true; }); scene.add(c); steel.push(c); c.updateMatrixWorld(true); } steel.push(ra, site.getObjectByName('racks_b')); reshape(site, [[steel[1], 0], [steel[0], 2], [ra, 4], [steel[3], 6]]);
   const live = p => p.map(q => ({ geo: q.geo, mat: matOf(q, {}) })); if (P.pod0 && P.podbot) pods = makePods(scene, { hi: live(P.pod0.hi), lo: live(P.pod0.lo) }, live(P.podbot.hi), blobMat, () => tv.on ? tv.list[0].cam.position : camera.position);
   for (const [n, x, z, a, w, d] of PROPS) { if (!P[n]) continue; const g = new THREE.Group(); for (const q of live(P[n].hi)) g.add(new THREE.Mesh(q.geo, q.mat)); g.add(blob(w, d)); g.position.set(x, 0, z); g.rotation.y = a; scene.add(g); }
-  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); exits = makeExits(scene, look, sim, blobMat, lite, camera); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
+  buildRacks(); buildParcels(); buildFleet(fork, amr, truck); people = makePeople(scene, look, sim, blobMat, lite, camera, crew); hazards = makeHazards(scene, look, sim); bench = makeBench(scene, look, sim, truck, Carrier, lite); exits = makeExits(scene, look, sim, blobMat, lite, camera, crew); rackLabels(); buildBoards(); buildFacade(); map = makeMap($('#map canvas'), sim, { where, go: (x, z) => { panel.sheet(false); goAt(x, z); }, camera: () => { const o = cam.orbit; return tv.on ? { x: -10, z: 8, yaw: 0 } : o ? { x: o.c.x, z: o.c.z, yaw: cam.yaw } : { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }; } });
   for (const x of [-46, -20, 6, 32, 58]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.3, .03, .6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 13, 9) })); m.position.set(x, 7.33, 52.6); heads.add(m); } scene.add(heads);
   loaded(.95, 'Turning on the lights'); await shown(300); await look.setMode('day'); renderer.toneMappingExposure = EXPO.day; lamps('day'); size(); view('overview'); cam.mix = null; stepCam(0); panel.init(); hud.addTags(AREAS, project); renderer.compile(scene, camera); tv.draw(c => placeRacks(c, true), true); restock = true; loaded(1, 'Ready'); await shown(); requestAnimationFrame(t => { t0 = last = t; hud.intro(cam.orbit); frame(t); });
   window.twin = { hud, past, panel, highlight, get pods() { return pods; }, opt, option, tv, KINDS, THREE, scene, camera, cam, sim, perf, view, select, goTo, setLight, renderer, look, snap(p, t) { release(); camera.position.set(...p); [cam.yaw, cam.pitch] = aim(camera.position, V(...t)); }, run(s) { past.goLive(); for (let i = 0; i < s * 30; i++) sim.step(1 / 30); } };
