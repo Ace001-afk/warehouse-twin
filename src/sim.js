@@ -5,24 +5,42 @@ import { incidents } from './incidents.js';
 import { staff } from './staff.js';
 import { safety } from './safety.js';
 import { team } from './team.js';
+import { BASE, BAY_GAP, tidy } from './layout.js';
 export const DOCKS = [
   { code: 'LIS', city: 'Lisbon' }, { code: 'LYS', city: 'Lyon' }, { code: 'MXP', city: 'Milan' }, { code: 'VIE', city: 'Vienna' }, { code: 'PRG', city: 'Prague' },
   { code: 'OSL', city: 'Oslo' }, { code: 'HAM', city: 'Hamburg' }, { code: 'GDN', city: 'Gdansk' }, { code: 'ATH', city: 'Athens' }, { code: 'DUB', city: 'Dublin' },
 ].map((d, i) => ({ ...d, i, x: i * 6 }));
-export const useFeed = f => { setFeed(f); f?.docks.forEach((n, i) => { DOCKS[i].city = n; }); };
+const CITIES = DOCKS.map(d => ({ code: d.code, city: d.city })), DOOR = BASE.docks.slice(); // DOOR: destination to dock door
+const signs = () => LAYOUT.docks.forEach((c, i) => { DOOR[c] = i; DOCKS[i].code = CITIES[c].code; DOCKS[i].city = FEED ? FEED.docks[c] : CITIES[c].city; });
+export const useFeed = f => { setFeed(f); signs(); }, doorOf = c => DOOR[c];
 
 export const DISPLAY = 6; // displayed seconds per simulated second
 export const FORK = 1.62; // forklift centre to load centre
 export const CAP = 32, SPEED = 1.8, GAP = 1.15, BELT_Y = 1.0;
 export const ROAD_Z = 60, TURN_R = 12, DOCK_Z = 22.7;
 export const HALL = { x0: -36, x1: 60, z0: -56.2, z1: 22 }; // inside faces of the building
-export const ROWS_Z = [-49.8, -43.4, -37, -30.6, -24.2, -17.8, -11.4, -5.0], RACK_X = -24, POS = 48, POS_W = 1.35, LEVELS = 4, LEVEL_H = 1.75, RACK_END = RACK_X + POS * POS_W;
-export const AISLES = ROWS_Z.slice(1).map(z => +(z - 3.2).toFixed(2));
+export const ROWS_Z = [...BASE.rows], RACK_X = -24, POS = 48, POS_W = 1.35, LEVELS = 4, LEVEL_H = 1.75, RACK_END = RACK_X + POS * POS_W;
+export const AISLES = [];
 export const FACES = 'ABCDEFGHJKLMNPQR';
 export const WEST = -27.4, EAST = 43.1, LANE = -1.5;
 const QA_X = 58, CARRY = .08;
 export const STAGE_X = -33.2; // where inbound pallets wait for a forklift
-export const BAYS = [0, 1, 2, 3, 4, 5].map(i => ({ x: -34.2, z: -7.5 - i * 2.4 })), PADS = [{ x: 46, z: -7.6 }, { x: 46, z: -10.0 }];
+export const BAYS = [], PADS = [{ x: 46, z: -7.6 }, { x: 46, z: -10.0 }];
+// The layout in use. PASS: the passage through the racks, or null. These lists are changed in place, so everything that reads them follows. Only before a Sim is made.
+export let LAYOUT = BASE, PASS = null;
+export function setLayout(L) {
+  LAYOUT = tidy(L ?? BASE); ROWS_Z.splice(0, ROWS_Z.length, ...LAYOUT.rows); AISLES.splice(0, AISLES.length, ...ROWS_Z.slice(1).map((z, i) => +((z + ROWS_Z[i]) / 2).toFixed(2)));
+  BAYS.splice(0, BAYS.length, ...Array.from({ length: LAYOUT.bays.n }, (_, i) => ({ x: -34.2, z: LAYOUT.bays.z - i * BAY_GAP }))); PASS = LAYOUT.pass === null ? null : { bay: LAYOUT.pass, x: +(RACK_X + (LAYOUT.pass * 2 + 1) * POS_W).toFixed(2) }; signs();
+}
+setLayout(BASE);
+// How far a robot moves to the side to stop beside a rack in this aisle, and the metres it takes for that.
+const pullUp = a => { const wide = Math.min(1.5, +((AISLES[a] - ROWS_Z[a]) - 1.95).toFixed(2)); return [wide, Math.max(3, wide * 2.4)]; };
+export const between = a => 2 * pullUp(a)[1] + .5; // two stops in one aisle are at least this far apart
+// Vehicles on the passage cross the aisles and join the main lane. Nobody may stop where two ways cross, or they could block each other for good.
+export function keepClear(P, kind) {
+  if (!PASS) return P; const D = DIM[kind], lo = D.f + 1.45, hi = D.r + 1, on = (at, mid) => at > mid - lo && at < mid + hi, faces = (p, h) => Math.abs(Math.atan2(Math.sin(p.h - h), Math.cos(p.h - h))) < .02;
+  for (const p of P) { if (p.act || p.turn) continue; if (Math.abs(p.x - PASS.x) < .05 && faces(p, 0)) { if (AISLES.some(z => on(p.z, z))) p.hold = true; } else if (Math.abs(p.z - LANE) < .05 && faces(p, -Math.PI / 2)) { if (on(-p.x, -PASS.x)) p.hold = true; } else if (on(p.x, PASS.x) && AISLES.some(z => Math.abs(p.z - z) < 1.8)) p.hold = true; } return P;
+}
 // One department per double rack row, north to south. Position in the list is the product number.
 export const CATS = [
   { name: 'Garden and tools', goods: ['Power drills', 'Garden hoses', 'Plant pots', 'Paint', 'Tool sets', 'Plant feed', 'Work gloves', 'Ladders'] },
@@ -91,9 +109,10 @@ export class Sim {
       const off = this.rnd() < .012;
       this.slots.push({
         i: this.slots.length, f, p, l, id: `${FACES[f]}-${String(p + 1).padStart(2, '0')}-${l + 1}`, cat: f >> 1, aisle: f % 2 ? (f - 1) / 2 : f / 2 - 1,
-        x: RACK_X + POS_W * (p + .5), y: .2 + l * LEVEL_H, z: ROWS_Z[f >> 1] + (f % 2 ? .62 : -.62), off, full: !off && this.rnd() < .87, load: this.newLoad(f >> 1), busy: false,
+        ...(PASS && f > 1 && p >> 1 === PASS.bay && { gone: true }), x: RACK_X + POS_W * (p + .5), y: .2 + l * LEVEL_H, z: ROWS_Z[f >> 1] + (f % 2 ? .62 : -.62), off, full: !off && this.rnd() < .87, load: this.newLoad(f >> 1), busy: false,
         turns: Math.min(1, Math.max(.02, (1 - p / POS) * .5 + (l === 0 ? .28 : 0) + (f >> 1) * .035 + this.rnd() * .24 - .16)), days: 1 + Math.floor(this.rnd() * 40),
       });
+      const s = this.slots[this.slots.length - 1]; if (s.gone) { s.off = true; s.full = false; } // taken out for the passage. The dice above are thrown all the same, so the rest of the racks stay as they were.
     }
     this.fleet = [];
     const want = { Robot: this.plans.robots, Forklift: this.plans.forklifts }, have = { Robot: 0, Forklift: 0 };
@@ -117,7 +136,7 @@ export class Sim {
     const type = this.pickOf(TYPES), tight = this.rnd() < .02;
     const big = type === 'Mailer' ? .55 : 1;
     const p = {
-      id: 'HN-' + this.next++, dest: Math.floor(this.rnd() * DOCKS.length), type, line, s: 0, born: this.t, load: this.newLoad(Math.floor(this.rnd() * 8)),
+      id: 'HN-' + this.next++, dest: DOOR[Math.floor(this.rnd() * DOCKS.length)], type, line, s: 0, born: this.t, load: this.newLoad(Math.floor(this.rnd() * 8)),
       promise: this.t + (tight ? 50 : 150 + this.rnd() * 160), fault: this.rnd() < .018 ? 'Unreadable label' : null,
       kg: +(0.4 + this.rnd() * 13).toFixed(1), w: .5 + this.rnd() * .22, h: (.3 + this.rnd() * .3) * big, d: .5 + this.rnd() * .25,
       scanned: false, state: 'belt', events: [], ...extra,
@@ -129,11 +148,11 @@ export class Sim {
   feed() {
     const R = FEED.rows, G = this.gate, much = this.plans.volume * (this.surge ? 1.35 : 1); while (this.feedAt < R.t.length && R.t[this.feedAt] <= this.t + this.from) { const i = this.feedAt++; this.share += much; for (let c = 1; this.share >= .999; c++) { this.share -= 1; G.push([i, c, this.t]); } }
     while (G.length && this.t - G[0][2] > 300) { G.shift(); this.made.full++; }
-    const go = line => { if (!G.length || (this.lines[line].length && this.lines[line].at(-1).s < GAP)) return false; const [i, c, born] = G.shift(), more = { id: c > 1 ? `${R.id[i]}/${c}` : R.id[i], dest: R.d[i], born }; if (R.due[i]) more.promise = R.due[i] - this.from; if (R.type[i]) more.type = R.type[i]; if (R.kg[i]) more.kg = R.kg[i]; this.day(++this.arrivals, () => this.add(line, more)); return true; };
+    const go = line => { if (!G.length || (this.lines[line].length && this.lines[line].at(-1).s < GAP)) return false; const [i, c, born] = G.shift(), more = { id: c > 1 ? `${R.id[i]}/${c}` : R.id[i], dest: DOOR[R.d[i]], born }; if (R.due[i]) more.promise = R.due[i] - this.from; if (R.type[i]) more.type = R.type[i]; if (R.kg[i]) more.kg = R.kg[i]; this.day(++this.arrivals, () => this.add(line, more)); return true; };
     if (this.team) this.put = () => { go('pick'); return true; }; else if (this.pickQueue > 0 && go('pick')) this.pickQueue--; if (this.spawnIn <= 0) { for (let k = 0; k < 3; k++) if (go(['main', 'in0', 'in2'][this.laneTurn++ % 3])) { this.spawnIn = .8; break; } }
   }
   leaves(i, usual) { // seconds until the truck now at dock i leaves: at the next time on the imported list, if there is one
-    const T = FEED?.trucks?.[i], now = this.t + (this.from ?? 0), t = T?.find(t => t > now + 10); return t === undefined ? usual : Math.max(5, t - now + (this.plans.dwell - 1) * 280);
+    const T = FEED?.trucks?.[LAYOUT.docks[i]], now = this.t + (this.from ?? 0), t = T?.find(t => t > now + 10); return t === undefined ? usual : Math.max(5, t - now + (this.plans.dwell - 1) * 280);
   }
   place(p) { const q = LINES[p.line].at(p.s); p.x = q.x; p.z = q.z; p.ry = q.ry; }
   where(p) {
@@ -299,40 +318,42 @@ export class Sim {
   // ---------- vehicles ----------
   // The pieces routes are made of.
   tools(R, lift) {
-    const r = lift ? 2 : 1, out = a => R.to(EAST, AISLES[a], r, true).to(EAST, LANE, r), west = () => R.to(WEST, LANE, r, lift);
+    const r = lift ? 2 : 1, short = x => PASS && x < PASS.x - (lift ? 3 : 5.2);
+    // out: leave aisle a after a stop at x, through the passage if that comes later, else round the east end. on: a little further along the main lane.
+    let last = EAST; const out = (a, x = -99) => { last = short(x) ? PASS.x : EAST; return R.to(last, AISLES[a], r, true).to(last, LANE, r, last !== EAST); }, on = () => R.to(last - 5, LANE), west = () => R.to(WEST, LANE, r, lift);
     // A forklift stops in the aisle, turns to face the rack, raises the forks, drives in, and backs out again.
     const serve = (s, act) => { const h = s.f % 2 ? Math.PI : 0, d = Math.abs(s.z - AISLES[s.aisle]) - FORK + DIM.Forklift.axle; R.to(s.x, AISLES[s.aisle]).lock(() => R.pivot(h).act('raise', { ...s, put: act === 'put' }).drive(d, .7).act(act, s).drive(-d, .7).act('lower', s).pivot(Math.PI / 2)); };
     // A robot pulls up beside the rack and the pallet slides across.
-    const beside = (s, act) => { const d = Math.sign(AISLES[s.aisle] - s.z) * 1.25, l = 3; R.to(s.x - l, AISLES[s.aisle]).shift(d, l).act(act, s).shift(-d, l, true); };
-    return { out, west, serve, beside, home: () => R.to(-20, LANE, 1).to(-20, 2.4) };
+    const beside = (s, act) => { const [wide, l] = pullUp(s.aisle), d = Math.sign(AISLES[s.aisle] - s.z) * wide; R.to(s.x - l, AISLES[s.aisle]).shift(d, l).act(act, s).shift(-d, l, true); };
+    return { out, on, west, serve, beside, home: () => R.to(-20, LANE, 1).to(-20, 2.4) };
   }
   // One-way traffic: west along LANE, north up WEST, east through an aisle, back south down EAST. See traffic.js for the driving.
   plan(v) {
     const lift = v.kind === 'Forklift', R = new Route(v), r = lift ? 2 : 1, spur = !lift && v.z > 1, shut = this.closed(); v.plan = []; v.aim = -1; v.detour = undefined;
-    const { serve, beside, home, out, west } = this.tools(R, lift), into = a => { v.aim = v.aim < 0 ? a : v.aim; return R.to(WEST, AISLES[a], r); }, go = () => setRoute(v, R.done());
+    const { serve, beside, home, out, on, west } = this.tools(R, lift), into = a => { v.aim = v.aim < 0 ? a : v.aim; return R.to(WEST, AISLES[a], r); }, go = () => setRoute(v, keepClear(R.done(), v.kind));
     if (spur) R.to(-23.4, 2.4);
     if (v.late) { v.late = false; R.to(EAST, LANE, r, true); }
     const leave = () => { if (spur) { R.flush(); R.to(-23.4, LANE, 1, true); } };
     if (v.wantCharge || v.battery < 20 || (this.smart && v.battery < 45 && this.fleet.filter(o => o.bay !== undefined).length < 2)) {
       const bay = BAYS.findIndex((_, i) => !this.fleet.some(o => o.bay === i));
-      if (bay >= 0) { const b = BAYS[bay], near = [0, 1, 2, 3].filter(q => !shut.includes(q)), a = near[Math.floor(this.rnd() * 3) % near.length]; v.bay = bay; v.task = `Going to charger ${bay + 1}`; leave(); west().to(WEST, b.z, lift ? 1.5 : 1).to(b.x + (lift ? .7 : 0), b.z).act('charge').lock(() => R.drive(b.x + (lift ? .7 : 0) - WEST, 1).pivot(Math.PI).act('clear')); into(a); out(a).to(EAST - 5, LANE); return go(); }
+      if (bay >= 0) { const b = BAYS[bay], near = [0, 1, 2, 3].filter(q => !shut.includes(q) && AISLES[q] < b.z - 3.4), a = near[Math.floor(this.rnd() * 3) % near.length]; v.bay = bay; v.task = `Going to charger ${bay + 1}`; leave(); west().to(WEST, b.z, lift ? 1.5 : 1).to(b.x + (lift ? .7 : 0), b.z).act('charge').lock(() => R.drive(b.x + (lift ? .7 : 0) - WEST, 1).pivot(Math.PI).act('clear')); into(a); out(a); on(); return go(); }
     }
     const job = lift ? this.moves.findIndex(i => !shut.includes(this.slots[i].aisle) && !shut.includes(this.slots[this.slots[i].wrong].aisle)) : -1;
     if (job >= 0) {
       const A = this.slots[this.moves.splice(job, 1)[0]], B = this.slots[A.wrong]; v.trips++; v.task = `Moving pallet from ${A.id} to ${B.id}`;
-      west(); into(A.aisle); serve(A, 'take'); out(A.aisle); west(); into(B.aisle); serve(B, 'put'); out(B.aisle).to(EAST - 5, LANE); return go();
+      west(); into(A.aisle); serve(A, 'take'); out(A.aisle, A.x); west(); into(B.aisle); serve(B, 'put'); out(B.aisle, B.x); on(); return go();
     }
     const load = AISLES.map((_, a) => shut.includes(a) ? 1e9 : this.fleet.filter(o => o !== v && o.aim === a).length), quiet = Math.min(...load); let a = this.pickOf(AISLES.map((_, i) => i).filter(i => load[i] === quiet)); const open = s => s.aisle === a && !s.busy && !s.off, claim = s => { s.busy = true; v.plan.push(s); return s; };
     if (lift) {
       let c = this.slots.filter(s => open(s) && !s.full); const low = c.filter(s => s.l < 2); if (low.length && this.rnd() < .4) c = low;
-      if (!c.length || this.fill() > .9) { west(); into(a); out(a).to(EAST - 5, LANE); v.task = 'Aisle check'; return go(); }
+      if (!c.length || this.fill() > .9) { west(); into(a); out(a); on(); v.task = 'Aisle check'; return go(); }
       const s = claim(this.pickOf(c)); v.next = this.newLoad(s.cat); v.trips++; v.task = `Putting away to ${s.id}`;
-      R.to(STAGE_X + FORK - DIM.Forklift.axle, LANE).lock(() => R.act('stage').pivot(Math.PI)).to(STAGE_X + FORK - DIM.Forklift.axle, -4.2, 1.5).to(WEST, -4.2, 1.5, .7); into(a); serve(s, 'put'); out(a).to(EAST - 5, LANE); return go();
+      R.to(STAGE_X + FORK - DIM.Forklift.axle, LANE).lock(() => R.act('stage').pivot(Math.PI)).to(STAGE_X + FORK - DIM.Forklift.axle, -4.2, 1.5).to(WEST, -4.2, 1.5, .7); into(a); serve(s, 'put'); out(a, s.x); on(); return go();
     }
     const reach = s => s.l === 0 && s.x > -23 && s.x < 38, s = this.plans.demand ? this.order(load, shut) : this.pickOf(this.slots.filter(s => open(s) && s.full && reach(s))); if (!s) { v.wait = 3; return; } a = s.aisle;
-    claim(s); v.trips++; const e = spur && this.fill() < .86 && this.pickOf(this.slots.filter(q => open(q) && !q.full && reach(q) && q.x < s.x - 6.5));
+    claim(s); v.trips++; const e = spur && this.fill() < .86 && this.pickOf(this.slots.filter(q => open(q) && !q.full && reach(q) && q.x < s.x - between(a)));
     if (e) { claim(e); v.next = this.newLoad(e.cat); R.act('back'); v.task = `Returning a pallet to ${e.id}`; } else v.task = `Picking from ${s.id}`;
-    leave(); west(); into(a); if (e) beside(e, 'put'); beside(s, 'take'); out(a); home().act('drop'); go();
+    leave(); west(); into(a); if (e) beside(e, 'put'); beside(s, 'take'); out(a, s.x); home().act('drop'); go();
   }
   fill() { let n = 0, m = 0; for (const s of this.slots) if (!s.off) { m++; if (s.full) n++; } return n / m; }
   stepFleet(dt) {
@@ -344,7 +365,7 @@ export class Sim {
       if (v.wait > 0) { v.wait -= dt; v.v = 0; continue; }
       if (arrived(v)) { this.plan(v); continue; }
       const p = advance(v, dt, this.ground, this.stops, this.careful ? this.topSpeed(v) : Infinity); if (p) { v.act = p.act; v.slot = p.slot ?? v.slot; v.ph = 0; v.u = 0; v.hold = v.kind === 'Forklift' ? .3 : .7; }
-      if (v.aim >= 0 && v.x > RACK_END) v.aim = -1;
+      if (v.aim >= 0 && (v.x > RACK_END || (PASS && Math.abs(v.x - PASS.x) < 1 && v.z > AISLES[v.aim] + 1.5))) v.aim = -1;
     }
   }
   // Moves a pallet between a vehicle and a rack location, the inbound stage, the returns spot or the pick station.
@@ -396,7 +417,7 @@ export class Sim {
     if (Math.hypot(dx, dz) > .3) { const want = Math.atan2(dx, dz), dh = Math.atan2(Math.sin(want - v.h), Math.cos(want - v.h)); v.h += Math.sign(dh) * Math.min(Math.abs(dh), 2.4 * dt); }
     const p = Math.floor((v.x - RACK_X) / POS_W); if (!inside || p < 0 || p >= POS || p === v.p) return; v.p = p;
     for (const f of [2 * v.aisle + 1, 2 * v.aisle + 2]) for (let l = v.y < 4 ? 0 : 2; l < (v.y < 4 ? 3 : 4); l++) {
-      const s = this.slots[(f * POS + p) * LEVELS + l]; s.seen = this.t; v.seen++;
+      const s = this.slots[(f * POS + p) * LEVELS + l]; if (s.gone) continue; s.seen = this.t; v.seen++;
       if (s.wrong !== undefined && !s.found) { s.found = true; s.foundAt = this.t; this.note(`${v.id} found a misplaced pallet in ${s.id}`, 'alert', { slot: s.i }); }
     }
   }
@@ -414,7 +435,7 @@ export class Sim {
   }
   stats() {
     let risk = 0, late = 0, belt = 0; for (const p of this.parcels.values()) if (p.state === 'belt') { belt++; const s = this.status(p); if (s === 'late') late++; if (s === 'risk') risk++; }
-    const recent = this.buckets.slice(-6), n = recent.length || 1, loc = { full: 0, empty: 0, busy: 0, off: 0 }; for (const s of this.slots) loc[s.off ? 'off' : s.busy ? 'busy' : s.full ? 'full' : 'empty']++;
+    const recent = this.buckets.slice(-6), n = recent.length || 1, loc = { full: 0, empty: 0, busy: 0, off: 0 }; for (const s of this.slots) if (!s.gone) loc[s.off ? 'off' : s.busy ? 'busy' : s.full ? 'full' : 'empty']++;
     return { belt, risk, late, loc, qa: this.lines.qa.length, perHour: Math.round(recent.reduce((a, b) => a + b, 0) / n * 60), onTime: this.results.length ? this.results.filter(Boolean).length / this.results.length : 1, docked: this.trucks.filter(k => k.state === 'docked').length, fill: this.fill(), moving: this.fleet.filter(v => v.v > .05).length };
   }
 }

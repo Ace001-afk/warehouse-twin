@@ -3,9 +3,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { wasAt, gapInPaint } from './reshape.js';
 
 export const SITE = ['racks_a', 'racks_b', 'floor', 'shell', 'roof', 'line', 'yard'];
 export const RANGE = { day: { racks_a: 4, racks_b: 4, line: 6, slots: 4, floor: 8, shell: 8, roof: 6, yard: 8, probe: 6 }, night: 3 };
+const FLOOR_UV = '.010401,.011469'; // how much of the floor's light map one metre takes
 const DIM = .62; // night shift runs on reduced lighting
 const range = (mode, n) => mode === 'night' ? RANGE.night * DIM : RANGE.day[n];
 
@@ -26,11 +28,11 @@ export function makeLook(renderer, lite, tick) {
   }
 
   const U = { envAisle: { value: null }, envYard: { value: null }, probe: { value: null }, slotsLM: { value: null }, probeK: { value: 6 }, slotsK: { value: 4 }, sky: { value: new THREE.Color() }, sun: { value: new THREE.Color() } };
-  const baked = [], moving = []; let now = null;
+  const baked = [], moving = [], WAS = wasAt(); let now = null; // WAS: only in a changed layout
   const HEAD = `#include <common>
     varying vec3 vWP; uniform sampler2D envAisle, envYard;
     vec3 boxFix(vec3 r,vec3 lo,vec3 hi,vec3 c){vec3 q=max((hi-vWP)/r,(lo-vWP)/r);float t=max(min(min(q.x,q.y),q.z),0.);return vWP+r*t-c;}
-    vec3 aisleFix(vec3 r){float a=-46.6+6.4*clamp(floor((vWP.z+49.8)/6.4),0.,6.);return boxFix(r,vec3(-24.5,0.,a-2.),vec3(41.3,10.,a+2.),vec3(0.,1.9,a));}`;
+    vec3 aisleFix(vec3 r){float a=-46.6+6.4*clamp(floor((vWP.z+49.8)/6.4),0.,6.);return boxFix(r,vec3(-24.5,0.,a-2.),vec3(41.3,10.,a+2.),vec3(0.,1.9,a));}${WAS ?? ''}`;
   const ENV = 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );', IBL = 'iblIrradiance += getIBLIrradiance( geometryNormal );';
   const envChunk = code => THREE.ShaderChunk.envmap_physical_pars_fragment.replace(ENV, code), maps = THREE.ShaderChunk.lights_fragment_maps.replace(IBL, '');
   const WP = '#include <project_vertex>\nvec4 wp_=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwp_=instanceMatrix*wp_;\n#endif\nvWP=(modelMatrix*wp_).xyz;';
@@ -47,14 +49,15 @@ export function makeLook(renderer, lite, tick) {
         .replace('#include <envmap_physical_pars_fragment>', envChunk(name === 'yard' ? 'vec4 envMapColor = textureCubeUV( envYard, reflectVec, roughness )*.58;' : `
           vec3 rH=boxFix(reflectVec,vec3(-36.,0.,-3.6),vec3(60.,10.,22.),vec3(3.,2.4,4.6)); vec4 envMapColor=mix(textureCubeUV(envMap,rH,roughness),textureCubeUV(envAisle,aisleFix(reflectVec),roughness),smoothstep(-3.4,-5.6,vWP.z)*smoothstep(-26.5,-24.,vWP.x)*smoothstep(43.5,41.,vWP.x));`))
         .replace('#include <lights_fragment_maps>', maps + '\nradiance *= smoothstep(0., .55, dot(lightMapIrradiance, vec3(.333)) / 3.1416);');
+      if (WAS && kind === 'concrete') f = f.replace('texture2D( lightMap, vLightMapUv )', 'texture2D( lightMap, vLightMapUv + (wasAt(vWP.xz)-vWP.xz)*vec2(' + FLOOR_UV + ') )'); if (WAS && name === 'floor' && kind !== 'concrete') f = f.replace('#include <map_fragment>', gapInPaint() + '\n#include <map_fragment>');
       if (kind === 'concrete' || kind === 'asphalt') f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float g1=fbm(vWP.xz*.45), g2=fbm(vWP.xz*vec2(.7,3.1)+11.), g3=fbm(vWP.xz*1.7+40.), lane=0.;` + (kind === 'concrete' ? `
         float inA=smoothstep(-26.,-23.,vWP.x)*smoothstep(44.5,41.5,vWP.x)*step(-49.8,vWP.z)*step(vWP.z,-5.), q=fbm(vWP.xz*.8+3.)*.22-.1;
-        lane+=wheel(mod(vWP.z+49.8,6.4)-3.2+q)*inA+wheel(vWP.z+1.5+q)*smoothstep(-34.,-30.,vWP.x)*smoothstep(46.,42.5,vWP.x)+(wheel(vWP.x+27.4+q)+wheel(vWP.x-43.1+q))*smoothstep(0.,-3.,vWP.z)*smoothstep(-50.4,-47.4,vWP.z);
+        lane+=wheel(mod(${WAS ? 'wasAt(vWP.xz).y' : 'vWP.z'}+49.8,6.4)-3.2+q)*inA+wheel(vWP.z+1.5+q)*smoothstep(-34.,-30.,vWP.x)*smoothstep(46.,42.5,vWP.x)+(wheel(vWP.x+27.4+q)+wheel(vWP.x-43.1+q))*smoothstep(0.,-3.,vWP.z)*smoothstep(-50.4,-47.4,vWP.z);
         float stain=smoothstep(.62,.74,fbm(vWP.xz*.33+90.)); diffuseColor.rgb*=mix(.74,1.12,g1)*mix(1.,.72,min(lane,1.)*(.3+g2))*mix(1.,.80,stain*g3); roughnessFactor=clamp(roughnessFactor*mix(.55,1.35,g2)-lane*.05-stain*.05,.12,1.);`
         : `float dx=mod(vWP.x+3.,6.)-3.; lane=(exp(-pow((abs(dx)-1.0)/.22,2.))*smoothstep(52.,44.,vWP.z)*step(-3.,vWP.x)*step(vWP.x,57.)+exp(-pow((abs(vWP.z-60.)-1.0)/.3,2.)))*.8; diffuseColor.rgb*=mix(.62,1.06,g1)*mix(1.,.66,min(lane,1.)*(.4+g2)); roughnessFactor=clamp(roughnessFactor*mix(.8,1.15,g3),.3,1.);`));
       s.fragmentShader = f;
-    }; m.customProgramCacheKey = () => 'baked' + (name === 'yard') + (kind === 'concrete' || kind === 'asphalt' ? kind : ''); return m;
+    }; m.customProgramCacheKey = () => 'baked' + (name === 'yard') + (WAS ? name === 'floor' : '') + (kind === 'concrete' || kind === 'asphalt' ? kind : ''); return m;
   }
 
   function live(m, { slots = false, truck = false } = {}) { // anything that moves, or is instanced
@@ -68,7 +71,7 @@ export function makeLook(renderer, lite, tick) {
           ${slots ? `if(vSlot>=0.){ float id=floor(vSlot+.5); vec2 cell=vec2(mod(id,64.),floor((id+.1)/64.)), q; float a, b; vec3 l=vec3(vLP.x,-vLP.z,vLP.y), m=vec3(vLN.x,-vLN.z,vLN.y); float w=.5;
             if(m.z>.6){a=(l.y+.58)/1.16;b=(l.x+.48)/.96;q=vec2(0.,.5);} else if(abs(m.x)>=abs(m.y)){a=(l.y+.58)/1.16;b=l.z/1.4;q=vec2(m.x<0.?0.:.5,0.);} else {a=(l.x+.48)/.96;b=l.z/1.4;w=.25;q=vec2(m.y<0.?.5:.75,.5);}
             vec2 uv=(cell+q+vec2(w*(.04+.92*clamp(a,0.,1.)),.5*(.03+.94*clamp(b,0.,1.))))/vec2(64.,48.); vec2 fr=(cell+vec2(.25,.32))/vec2(64.,48.); return max(texture2D(slotsLM,vec2(uv.x,1.-uv.y)).rgb,texture2D(slotsLM,vec2(fr.x,1.-fr.y)).rgb*.30)*slotsK+.03; }` : ''}
-          vec3 p=vWP+n*.42; vec3 inside=texture2D(probe,clamp(vec2((p.x+36.)/96.,(p.z+56.2)/78.2),.003,.997)).rgb*probeK*(.62+.38*n.y+.12*abs(n.x));
+          vec3 p=vWP+n*.42;${WAS ? 'if(p.y<7.) p.xz=wasAt(p.xz);' : ''} vec3 inside=texture2D(probe,clamp(vec2((p.x+36.)/96.,(p.z+56.2)/78.2),.003,.997)).rgb*probeK*(.62+.38*n.y+.12*abs(n.x));
           vec3 outside=sky*(.62+.38*n.y)+sun*max(dot(n,vec3(.196,.785,.588)),0.);
           ${truck ? 'if(abs(vLP.x)<1.2&&vLP.y>1.09&&vLP.y<3.67&&vLP.z>-8.56&&vLP.z<.01) return (sky*.16+vec3(.35))*exp(vLP.z*.16);' : ''}
           float o=max(smoothstep(21.9,22.3,vWP.z),smoothstep(48.,48.3,abs(vWP.x-12.))); ${slots === 'parcel' ? 'if(vWP.z>21.9&&vWP.z<31.5) return mix(inside,(sky*.16+vec3(.35))*exp((22.7-vWP.z)*.16),o);' : ''}

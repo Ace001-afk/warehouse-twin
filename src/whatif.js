@@ -3,6 +3,7 @@ import { makeFinder } from './best.js';
 import { costOf } from './cost.js';
 import { co2 } from './better.js';
 import { FEED } from './feed.js';
+import { setUp } from './start.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 export const TODAY = { robots: 11, forklifts: 5, volume: 1, belt: 1, dwell: 1, stop: 0 };
 const pct = v => Math.round(v * 100) + '%', FIELDS = [
@@ -18,7 +19,7 @@ export function makeWhatIf(A) {
   const paint = () => { for (const s of ['A', 'B']) for (const [k] of FIELDS) { const c = cells[s + k], v = P[s][k]; c.v.textContent = c.show(v); c.less.disabled = v === c.list[0]; c.more.disabled = v === c.list[c.list.length - 1]; c.w.classList.toggle('diff', P.A[k] !== P.B[k]); } };
   const stale = () => { if (R) $('#wres').classList.add('stale'); $('#wrun').textContent = R ? 'Run again' : 'Run both plans'; };
   const stop = () => { workers.forEach(w => w.terminate()); workers = []; };
-  const one = (plan, seeds, tell) => new Promise((ok, no) => { const w = new Worker('plan.js', { type: 'module' }); workers.push(w); if (FEED) w.postMessage({ feed: FEED }); w.onmessage = e => { if (e.data.result) { ok(e.data.result); w.terminate(); } else tell(e.data.part); }; w.onerror = no; w.postMessage({ plan, seeds }); });
+  const one = (plan, seeds, tell) => new Promise((ok, no) => { const w = new Worker('plan.js', { type: 'module' }); workers.push(w); setUp(w); w.onmessage = e => { if (e.data.result) { ok(e.data.result); w.terminate(); } else tell(e.data.part); }; w.onerror = no; w.postMessage({ plan, seeds }); });
   const mean = L => { const o = {}; for (const [k] of RESULTS) o[k] = L.reduce((a, r) => a + r[k], 0) / L.length; o.bins = L[0].bins.map((_, i) => L.reduce((a, r) => a + r.bins[i], 0) / L.length * 6); return o; };
   async function run() {
     finder.stop(); stop(); const my = ++token, seeds = [7, 23], part = [0, 0], plans = ['A', 'B'].map(s => ({ robots: P[s].robots, forklifts: P[s].forklifts })); $('#wrun').disabled = true; $('#wbar').hidden = false; const tell = i => x => { part[i] = x; $('#wbar i').style.width = (part[0] + part[1]) * 50 + '%'; $('#wrun').textContent = `Running ${Math.round((part[0] + part[1]) * 50)}%`; }; tell(0)(0);

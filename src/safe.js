@@ -1,7 +1,7 @@
 // The safety view: where vehicles came too close to people, as a heat map with the worst spots and every near miss to watch again.
 import { SERIOUS, spots, stopping } from './safety.js';
 import { DISPLAY } from './sim.js';
-import { FEED } from './feed.js';
+import { setUp } from './start.js';
 import { RAMP } from './ops.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, set = (e, v) => { if (e.textContent !== v) e.textContent = v; }, many = (n, w) => `${n} ${w}${n === 1 ? '' : w.endsWith('s') ? 'es' : 's'}`;
 
@@ -11,7 +11,7 @@ export function makeSafety(A) {
   const stop = () => { jobs.forEach(w => w.terminate()); jobs = []; };
   // Whole shifts, away from the page: one after another in each worker. list: for each worker, the shifts it runs.
   function simulate(list, then) {
-    stop(); failed = false; const mine = jobs = list.map(() => { const w = new Worker('plan.js', { type: 'module' }); if (FEED) w.postMessage({ feed: FEED }); return w; }), done = list.map(() => []), part = list.map(() => 0); $('#sbar i').style.width = '0';
+    stop(); failed = false; const mine = jobs = list.map(() => { const w = new Worker('plan.js', { type: 'module' }); setUp(w); return w; }), done = list.map(() => []), part = list.map(() => 0); $('#sbar i').style.width = '0';
     mine.forEach((w, i) => {
       const next = () => w.postMessage({ safety: list[i][done[i].length] }), bar = x => { part[i] = (done[i].length + x) / list[i].length; $('#sbar i').style.width = part.reduce((a, b) => a + b, 0) / part.length * 100 + '%'; };
       w.onerror = e => { console.error(e.message); if (jobs !== mine) return; failed = true; stop(); sig = ''; draw(); };

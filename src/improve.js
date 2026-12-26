@@ -2,7 +2,10 @@
 import { findTeam, short, teamCost, teamKey, MOST, swaps, testSwaps, machines, risk, upkeep, halts, carbon } from './better.js';
 import { TEAM, TIMES } from './team.js';
 import { wages } from './cost.js';
-import { FEED } from './feed.js';
+import { setUp } from './start.js';
+import { LAYOUT } from './sim.js';
+import { isBase } from './layout.js';
+import { makeEditor } from './edit.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 const n0 = v => Math.round(v).toLocaleString('en'), n1 = v => v.toFixed(1), pct = v => n1(v * 100) + '%', p0 = v => Math.round(v * 100) + '%', many = (n, w) => `${n0(n)} ${w}${Math.round(n) === 1 ? '' : 's'}`, DAYS = 90, WEEK = 7;
 const teamName = t => `${many(t.load, 'loader')}, ${many(t.pick, 'picker')} and ${many(t.check, 'checker')}`;
@@ -11,7 +14,7 @@ export function makeImprove(A) {
   const { sim, past, hud, money, whatif } = A, box = $('#better'), cache = new Map(); let mode = 'team', pool = [], queue = [], token = 0, busy = '', upSig = '', beat = 0;
   // ---- workers. One processor core stays free for the page. Results are kept, since the same question always has the same answer.
   const feed = () => { for (const q of pool) if (!q.now && queue.length) { q.now = queue.shift(); q.w.postMessage(q.now.j); } };
-  const hire = () => { while (pool.length < Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) { const q = { w: new Worker('plan.js', { type: 'module' }), now: null }; if (FEED) q.w.postMessage({ feed: FEED }); q.w.onmessage = e => { const { ok } = q.now; q.now = null; ok(e.data.result); feed(); }; q.w.onerror = e => { const no = q.now?.no; q.now = null; no?.(new Error(e.message || 'Worker failed')); }; pool.push(q); } };
+  const hire = () => { while (pool.length < Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) { const q = { w: new Worker('plan.js', { type: 'module' }), now: null }; setUp(q.w); q.w.onmessage = e => { const { ok } = q.now; q.now = null; ok(e.data.result); feed(); }; q.w.onerror = e => { const no = q.now?.no; q.now = null; no?.(new Error(e.message || 'Worker failed')); }; pool.push(q); } };
   const exec = j => { const k = JSON.stringify(j); if (!cache.has(k)) { const p = new Promise((ok, no) => { queue.push({ j, ok, no }); feed(); }); cache.set(k, p); p.catch(() => cache.delete(k)); } return cache.get(k); };
   function stop() { token++; const L = [...queue, ...pool.map(q => q.now).filter(Boolean)]; queue = []; pool.forEach(q => q.w.terminate()); pool = []; for (const q of L) q.no(new Error('stopped')); busy = ''; paint(); }
   // f gets a function that moves the progress bar. Only the latest job may show its result.
@@ -74,17 +77,20 @@ export function makeImprove(A) {
     set($('#basay'), c.total < 1e-9 ? 'With all power from your own panels, running the floor adds no carbon.' : `${c.parts.reduce((a, q) => q[1] > a[1] ? q : a)[0]} cause ${p0(top / c.total)} of it. At this pace, running day and night, it is about ${n0(c.year)} tonnes a year.`);
   }
 
+  // ---- 5. the layout
+  const editor = makeEditor(A, { work, exec, table, stepper, busy: () => busy, paint: () => paint() });
+
   function paint() {
-    steps.forEach(f => f()); pickCount(); document.querySelectorAll('#bmode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === mode)); for (const k of ['team', 'store', 'up', 'air']) $('#b' + k).hidden = mode !== k; $('#bbar').hidden = !busy;
+    editor.paint(); steps.forEach(f => f()); pickCount(); document.querySelectorAll('#bmode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === mode)); for (const k of ['team', 'store', 'up', 'air', 'lay']) $('#b' + k).hidden = mode !== k; $('#bbar').hidden = !busy;
     const L = [['#btry', 'mine', 'Test this team', 'Testing'], ['#bfind', 'find', 'Find the cheapest team', 'Trying teams'], ['#btest', 'store', 'Test these swaps', 'Testing'], ['#bcomp', 'up', 'Compare with waiting', 'Simulating']]; for (const [q, k, name, doing] of L) { const b = $(q); b.disabled = !!busy; set(b, busy === k ? doing : name); }
     if (T && T.cur !== money.cur) { T = null; $('#btres').hidden = true; set($('#btsay'), ''); } for (const q of ['#btres', '#btsay']) $(q).classList.toggle('stale', !!T && JSON.stringify([T.goal.onTime, T.goal.volume, T.goal.times, pay(T.goal.prices)]) !== JSON.stringify([goal.onTime, goal.volume, times, pay(money.prices)]));
   }
-  function choose(m) { if (m !== mode && busy) stop(); mode = m; if (m === 'store' && !S.length) plan(); if (m === 'up') showUp(true); if (m === 'air') showAir(); paint(); }
+  function choose(m) { if (m !== mode && busy) stop(); mode = m; if (m === 'store' && !S.length) plan(); if (m === 'up') showUp(true); if (m === 'air') showAir(); if (m === 'lay') editor.draw(); paint(); }
   function open(m = mode) { A.sheet(false); if (box.hidden) { box.hidden = false; document.body.classList.add('plans'); hud.pop(box); } choose(m); box.scrollTop = 0; }
   function close() { if (box.hidden) return; stop(); box.hidden = true; document.body.classList.remove('plans'); }
   document.querySelectorAll('#bmode button').forEach(b => { b.onclick = () => { choose(b.dataset.o); box.scrollTop = 0; }; }); $('#bclose').onclick = close; $('#btry').onclick = () => run(true); $('#bfind').onclick = () => run(false);
   $('#btest').onclick = () => { const L = S; work('store', $('#bssay'), tell => testSwaps(sim.slots, L, exec, tell), r => { R = r; showStore(); }); }; $('#bsnew').onclick = () => { stop(); all = false; plan(); }; $('#bsmore').onclick = () => { all = true; showStore(); };
   $('#bcomp').onclick = () => work('up', $('#busay'), async tell => H ?? halts(exec, tell), r => { H = r; compareUp(); }); $('#bless').onclick = () => { close(); whatif.best({ aim: 'energy' }, true); };
-  money.onChange(() => { paint(); if (R) showStore(); compareUp(); showAir(); }); paint();
-  return { open, close, run, choose, test: () => $('#btest').click(), compare: () => $('#bcomp').click(), get team() { return T; }, get swaps() { return S; }, get stored() { return R; }, get busy() { return busy; }, update() { if (box.hidden || beat++ % 4) return; if (mode === 'air') showAir(); if (mode === 'up') showUp(); } };
+  money.onChange(() => { paint(); if (R) showStore(); compareUp(); showAir(); editor.show(); }); paint();
+  return { open, close, run, choose, editor, layout: () => editor.layout, test: () => $('#btest').click(), compare: () => $('#bcomp').click(), get team() { return T; }, get swaps() { return S; }, get stored() { return R; }, get busy() { return busy; }, update() { if (box.hidden || beat++ % 4) return; if (mode === 'air') showAir(); if (mode === 'up') showUp(); } };
 }

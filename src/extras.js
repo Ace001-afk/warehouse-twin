@@ -1,7 +1,7 @@
 // Parts of the viewer that sit on top of the building: rack colouring, vehicle routes, drones, robot shelves, CCTV and the zone map.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ROWS_Z, RACK_X, RACK_END, LEVEL_H, HALL, AISLES, FACES, CATS, DOCKS, LINES, BAYS, PADS } from './sim.js';
+import { ROWS_Z, RACK_X, RACK_END, LEVEL_H, HALL, AISLES, FACES, CATS, DOCKS, LINES, BAYS, PADS, PASS } from './sim.js';
 
 const tmp = new THREE.Object3D(), col = new THREE.Color();
 export const ACTIVITY = ['#dce8f6', '#8fb8e6', '#3f7fc9', '#0d3f7d'], STATUS_COL = { full: '#3b86d8', busy: '#f0a93b', off: '#6b747d', empty: '#d9dde0', wrong: '#f0565b' };
@@ -22,7 +22,7 @@ export function makeOverlay(scene, sim) {
   return { mesh: m, update(mode, level) {
     m.visible = mode !== 'goods'; if (!m.visible) return; let k = 0;
     for (const s of sim.slots) {
-      if (level >= 0 && s.l !== level) continue; let h = 1;
+      if (s.gone || (level >= 0 && s.l !== level)) continue; let h = 1;
       if (mode === 'activity') { if (s.off) continue; const t = rank[s.i] * 2.999, i = Math.floor(t); col.lerpColors(ramp[i], ramp[i + 1], t - i); }
       else { const q = s.off ? 'off' : s.found ? 'wrong' : s.busy ? 'busy' : s.full ? 'full' : 'empty'; col.copy(flat[q]); if (q === 'empty') h = .04; }
       col.multiplyScalar(.62); // tone mapping would wash the colours out
@@ -97,7 +97,7 @@ export function makeCCTV(renderer, scene, sim, lite) {
 export function makeMap(canvas, sim, { where, camera, go }) {
   const x0 = -44.5, z0 = -58, sx = 113, sz = 95, W = 300, H = W * sz / sx, D = 2, c = canvas.getContext('2d'), base = document.createElement('canvas'); canvas.width = base.width = W * D; canvas.height = base.height = H * D; const X = x => (x - x0) / sx * W, Z = z => (z - z0) / sz * H, k = W / sx;
   const b = base.getContext('2d'); b.scale(D, D); const R = (a, q, e, f, col) => { b.fillStyle = col; b.fillRect(X(a), Z(q), (e - a) * k, (f - q) * k); };
-  R(HALL.x0 - .5, HALL.z0 - .5, HALL.x1 + .5, HALL.z1 + .5, '#59636d'); R(HALL.x0, HALL.z0, HALL.x1, HALL.z1, '#1f242a'); ROWS_Z.forEach(z => R(RACK_X, z - 1.15, RACK_END, z + 1.15, '#3d4a57')); R(49.4, -56.2, 60, -43, '#2a3037'); R(45.6, -42.4, 59.2, -13, '#2f3236'); R(-35.2, -53.2, -29.7, -26.8, '#2f3236'); BAYS.forEach(p => R(p.x - .7, p.z - .8, p.x + .7, p.z + .8, '#48525c')); PADS.forEach(p => R(p.x - .6, p.z - .6, p.x + .6, p.z + .6, '#48525c'));
+  R(HALL.x0 - .5, HALL.z0 - .5, HALL.x1 + .5, HALL.z1 + .5, '#59636d'); R(HALL.x0, HALL.z0, HALL.x1, HALL.z1, '#1f242a'); ROWS_Z.forEach((z, i) => { R(RACK_X, z - 1.15, RACK_END, z + 1.15, '#3d4a57'); if (PASS && i) R(PASS.x - 1.35, z - 1.15, PASS.x + 1.35, z + 1.15, '#1f242a'); }); R(49.4, -56.2, 60, -43, '#2a3037'); R(45.6, -42.4, 59.2, -13, '#2f3236'); R(-35.2, -53.2, -29.7, -26.8, '#2f3236'); BAYS.forEach(p => R(p.x - .7, p.z - .8, p.x + .7, p.z + .8, '#48525c')); PADS.forEach(p => R(p.x - .6, p.z - .6, p.x + .6, p.z + .6, '#48525c'));
   b.strokeStyle = '#6f7b87'; b.lineWidth = 2; for (const n in LINES) { b.beginPath(); LINES[n].pts.forEach(([x, z], i) => b[i ? 'lineTo' : 'moveTo'](X(x), Z(z))); b.stroke(); } b.fillStyle = '#aeb7bf'; b.font = '600 8px "Segoe UI",sans-serif'; b.textAlign = 'center'; b.textBaseline = 'middle'; AISLES.forEach((z, a) => b.fillText(FACES[2 * a + 1] + '/' + FACES[2 * a + 2], X(-26.7), Z(z))); DOCKS.forEach(d => b.fillText(d.i + 1, X(d.x + 2.2), Z(19.4)));
   canvas.onclick = e => { const r = canvas.getBoundingClientRect(); go(x0 + (e.clientX - r.left) / r.width * sx, z0 + (e.clientY - r.top) / r.height * sz); };
   return { draw() {

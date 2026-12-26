@@ -1,7 +1,7 @@
 // "Use your own data": choose a spreadsheet, check how it was read, and run the warehouse on it. The file never leaves the browser.
 import { readFile, columns, build, example, FIELDS } from './importer.js';
 import { FEED } from './feed.js';
-import { KEY } from './start.js';
+import { KEY, setUp } from './start.js';
 import { costs } from './cost.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, n0 = v => Math.round(v).toLocaleString('en'), many = (n, w) => `${n0(n)} ${w}${n === 1 ? '' : 's'}`;
 
@@ -29,7 +29,7 @@ export function makeData(A) {
   // The whole day at once, beside the page.
   function stop() { worker?.terminate(); worker = null; $('#dday').disabled = false; $('#dbar').hidden = true; $('#dday').textContent = day ? 'Simulate it again' : 'Simulate the whole day'; }
   function whole() {
-    stop(); $('#dday').disabled = true; $('#dbar').hidden = false; $('#dbar i').style.width = '0'; $('#dday').textContent = 'Simulating the day'; worker = new Worker('plan.js', { type: 'module' }); worker.postMessage({ feed: FEED }); worker.onerror = e => { console.error(e.message); stop(); $('#dres').hidden = false; $('#dtold').textContent = 'The day could not be simulated. Try again.'; $('#dlate').replaceChildren(); };
+    stop(); $('#dday').disabled = true; $('#dbar').hidden = false; $('#dbar i').style.width = '0'; $('#dday').textContent = 'Simulating the day'; worker = new Worker('plan.js', { type: 'module' }); setUp(worker); worker.onerror = e => { console.error(e.message); stop(); $('#dres').hidden = false; $('#dtold').textContent = 'The day could not be simulated. Try again.'; $('#dlate').replaceChildren(); };
     worker.onmessage = e => { if (e.data.part !== undefined) { $('#dbar i').style.width = e.data.part * 100 + '%'; $('#dday').textContent = `Simulating the day, ${Math.round(e.data.part * 100)}%`; return; } day = e.data.result; stop(); told(); }; worker.postMessage({ day: true, careful: sim.careful });
   }
   function told() {

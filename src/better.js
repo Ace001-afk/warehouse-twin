@@ -1,5 +1,5 @@
 // The sums behind the four ways to improve the warehouse: the team, where goods are stored, upkeep and carbon. No page here, so workers and tests use it too.
-import { Sim, SHIFT, AISLES, LANE, KWH } from './sim.js';
+import { Sim, SHIFT, AISLES, LANE, KWH, LAYOUT, setLayout } from './sim.js';
 import { FEED } from './feed.js';
 import { TEAM } from './team.js';
 import { wages } from './cost.js';
@@ -18,6 +18,14 @@ export const JOBS = {
   },
   // Two displayed hours of robots that follow the orders. where: product to location.
   store({ seed, weight, where }) { let drive = 0; const s = quiet(new Sim(seed, { volume: 1e-6, sameDay: true, demand: { weight, where } })); for (let i = 0; i < 2 * HOUR / STEP; i++) { s.step(STEP); if (i % 20 === 0) { tidy(s); for (const v of s.ground) if (v.kind === 'Robot' && v.v > .1) drive++; } } const R = s.ground.filter(v => v.kind === 'Robot'); return { picks: s.made.picks / 2, minutes: drive / 10 / Math.max(1, s.made.picks), metres: R.reduce((a, v) => a + v.dist, 0) / Math.max(1, s.made.picks), kwh: R.reduce((a, v) => a + v.used, 0) / 100 * KWH.Robot / 2, stored: s.made.stored / 2 }; },
+  // Two displayed hours in another layout, with everything: vehicles, belts and trucks. The worker goes back to the layout in use afterwards.
+  layout({ seed, layout, plan }) {
+    const was = LAYOUT; setLayout(layout); try {
+      const s = quiet(new Sim(seed, { ...plan, sameDay: true, from: FEED?.peak })), W = s.ground.map(() => 0); let worst = 0, wait = 0, seen = 0;
+      for (let i = 0; i < 2 * HOUR / STEP; i++) { s.step(STEP); if (i % 20 === 0) { tidy(s); s.ground.forEach((v, k) => { W[k] = !v.act && v.u < .05 && !(v.wait > 0) ? W[k] + 1 : 0; worst = Math.max(worst, W[k]); if (!v.act) { seen++; if (v.idle > 1) wait++; } }); } }
+      const m = s.made, moved = m.picks + m.stored; return { picks: m.picks / 2, stored: m.stored / 2, metres: s.ground.reduce((a, v) => a + v.dist, 0) / Math.max(1, moved), kwh: s.used.vehicles / 2, waiting: wait / Math.max(1, seen), stuck: worst > 90, onTime: 1 - s.lateNow() / Math.max(1, m.loaded + s.lateNow() - m.late), late: s.lateNow() / 2, full: m.full / 2, minutes: m.time / Math.max(1, m.loaded) / 10, places: s.slots.filter(q => !q.gone).length };
+    } finally { setLayout(was); }
+  },
   // One belt standing still for an hour in the middle of three, or none.
   halt({ seed, line }) { const s = quiet(new Sim(seed, { robots: 0, forklifts: 0, sameDay: true, from: FEED?.peak })); let due = 0; s.fleet = []; s.ground = []; s.stepFleet = dt => { due += dt * 48 / HOUR; if (due >= 1) { due--; s.pickQueue = Math.min(8, s.pickQueue + 2); } }; for (let i = 0; i < 3 * HOUR / STEP; i++) { const on = s.t >= HOUR * .5 && s.t < HOUR * 1.5; s.plans.halt = on ? line : null; s.step(STEP); } return { late: s.lateNow(), full: s.made.full }; },
 };
@@ -54,6 +62,14 @@ export async function testSwaps(slots, S, exec, tell = () => {}) {
   const weight = slots.map(s => picked(s) ? sells(s) : 0), same = slots.map((_, i) => i), moved = [...same]; for (const q of S) { moved[q.from] = q.to; moved[q.to] = q.from; } let k = 0;
   const R = await Promise.all([same, moved].flatMap(where => SEEDS.map(seed => exec({ job: 'store', seed, weight, where }).then(r => { tell(++k / 4); return r; })))), of = L => Object.fromEntries(Object.keys(L[0]).map(k => [k, mean(L.map(r => r[k]))])); return [of(R.slice(0, 2)), of(R.slice(2))];
 }
+
+// ---------- the layout
+export const averaged = L => ({ ...Object.fromEntries(Object.keys(L[0]).map(k => [k, mean(L.map(r => r[k]))])), stuck: L.some(r => r.stuck), spread: Math.max(...L.map(r => r.picks)) - Math.min(...L.map(r => r.picks)) });
+export const LSEEDS = [7, 23, 41];
+// Every layout meets the same shifts.
+export async function testLayouts(list, plan, exec, tell = () => {}, seeds = LSEEDS) { let k = 0; const n = list.length * seeds.length; return Promise.all(list.map(layout => Promise.all(seeds.map(seed => exec({ job: 'layout', seed, layout, plan }).then(r => { tell(++k / n); return r; }))).then(averaged))); }
+// The dock doors nearest the scanner for the destinations with the most parcels. Equal ones keep their order.
+export const nearDocks = counts => counts.map((n, c) => [n, c]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(q => q[1]);
 
 // ---------- upkeep
 // Wear-out: the chance to fail grows with running hours. About one in five fails before its service is due. An assumption, not measured data.

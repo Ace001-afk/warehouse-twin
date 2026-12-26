@@ -1,6 +1,6 @@
 // The best plan finder's part of the what-if screen: the goal, the list of plans, and a chart of every combination.
 import { costOf } from './cost.js';
-import { FEED } from './feed.js';
+import { setUp } from './start.js';
 import { findPlans, misses, trade, key, COUNT, AWAY, NOW } from './finder.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }, n0 = v => Math.round(v).toLocaleString('en'), n1 = v => v.toFixed(1), pct = v => n1(v * 100) + '%';
 const STEPS = { onTime: [.9, .95, .96, .97, .98, .985, .99, .995], picks: [0, 20, 25, 30, 35, 40, 45, 50, 55, 60], stored: [0, 10, 15, 20, 25, 30] }, orAny = v => v ? String(v) : 'Any';
@@ -20,7 +20,7 @@ export function makeFinder({ hud, compare, volumes, money }) {
   const set = o => { for (const k in o ?? {}) g[k] = lists[k] ? lists[k].reduce((a, c) => Math.abs(c - o[k]) < Math.abs(a - o[k]) ? c : a) : o[k]; paint(); };
   // A few workers share the runs. One processor core stays free for the page.
   const feed = () => { for (const q of pool) if (!q.now && queue.length) { q.now = queue.shift(); q.w.postMessage(q.now.j); } };
-  const exec = j => new Promise((ok, no) => { queue.push({ j, ok, no }); feed(); }), staff = () => { while (pool.length < Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) { const q = { w: new Worker('plan.js', { type: 'module' }), now: null }; if (FEED) q.w.postMessage({ feed: FEED }); q.w.onmessage = e => { const { ok } = q.now; q.now = null; ok(e.data.result); feed(); }; q.w.onerror = e => { const no = q.now?.no; q.now = null; no?.(new Error(e.message || 'Worker failed')); }; pool.push(q); } };
+  const exec = j => new Promise((ok, no) => { queue.push({ j, ok, no }); feed(); }), staff = () => { while (pool.length < Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) { const q = { w: new Worker('plan.js', { type: 'module' }), now: null }; setUp(q.w); q.w.onmessage = e => { const { ok } = q.now; q.now = null; ok(e.data.result); feed(); }; q.w.onerror = e => { const no = q.now?.no; q.now = null; no?.(new Error(e.message || 'Worker failed')); }; pool.push(q); } };
   function stop() { token++; const L = [...queue, ...pool.map(q => q.now).filter(Boolean)]; queue = []; pool.forEach(q => q.w.terminate()); pool = []; for (const q of L) q.no(new Error('stopped')); running = false; $('#fbar').hidden = true; $('#frun').disabled = false; paint(); }
   async function run() {
     stop(); const my = token, goal = { ...g, prices: { ...money.prices } }; running = true; paint(); staff(); $('#frun').disabled = true; $('#fbar').hidden = false; $('#fbar i').style.width = '0'; $('#frun').textContent = `Estimating ${COUNT} combinations`;

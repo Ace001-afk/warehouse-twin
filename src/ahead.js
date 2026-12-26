@@ -1,6 +1,6 @@
 // Looks ahead. Runs beside the page: keeps an exact copy of the live shift, plays the next 25 displayed minutes several times with different
 // chance (parcels that have not arrived yet are unknown), then plays them again with each possible fix to see whether it really helps.
-import { Sim, CAP, useFeed } from './sim.js';
+import { Sim, CAP, useFeed, setLayout } from './sim.js';
 export const AHEAD = 250, STEP = 1 / 20;
 // Belts, trucks and parcels are simulated in full. Vehicles only matter here through the pallets they bring to the pick belt, so they keep their recent pace.
 function copy(s) {
@@ -65,4 +65,4 @@ export function makeMirror(seed) {
   let sim = new Sim(seed), at = 0, acts = [];
   return { get sim() { return sim; }, take(m) { if (m.state) { sim = Object.assign(Object.create(Sim.prototype), m.state); at = m.at; acts = []; return; } acts.push(...m.acts); const go = () => { while (acts.length && acts[0].at <= at) { const a = acts.shift(); sim[a.k](...a.a); } }; for (const dt of m.steps) { go(); sim.step(dt); at++; } go(); } };
 }
-if (typeof WorkerGlobalScope !== 'undefined') { let M = null; onmessage = e => { const m = e.data; if (m.feed) return useFeed(m.feed); M ??= makeMirror(m.seed); if (m.state || m.steps) M.take(m); if (m.look) { const t = performance.now(), r = look(M.sim, m.look, x => postMessage({ part: x })); postMessage({ result: r, era: m.era, ms: performance.now() - t }); } }; }
+if (typeof WorkerGlobalScope !== 'undefined') { let M = null; onmessage = e => { const m = e.data; if (m.feed) return useFeed(m.feed); if (m.layout) return setLayout(m.layout); M ??= makeMirror(m.seed); if (m.state || m.steps) M.take(m); if (m.look) { const t = performance.now(), r = look(M.sim, m.look, x => postMessage({ part: x })); postMessage({ result: r, era: m.era, ms: performance.now() - t }); } }; }

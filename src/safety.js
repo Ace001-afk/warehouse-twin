@@ -1,19 +1,19 @@
 // Near misses between vehicles and people. This only watches: it changes nothing, so a shift goes the same with or without it.
 // These are methods of Sim: import them through sim.js only.
 import { DIM, ACC } from './traffic.js';
-import { AISLES, FACES, RACK_END, RACK_X, DOCKS } from './sim.js';
+import { AISLES, ROWS_Z, PASS, FACES, RACK_END, RACK_X, DOCKS } from './sim.js';
 export const CLOSE = 1.2, SERIOUS = .75, FAST = 1; // metres between them, and metres a second. Slower than that is normal work next to a vehicle.
 export const SLOW = .9; // how fast vehicles may pass someone when they are told to be careful
 export const stopping = v => v * v / (2 * ACC); // metres it takes to stop from this speed
 const BODY = .25, ROOM = 1.3;
 
 export function area(x, z) {
-  if (z > .8) return 'Pick station'; if (Math.abs(z + 1.5) < 2.4) return x < -20 ? 'South lane, west end' : x > 38 ? 'South lane, east end' : 'South lane'; if (x < -30) return 'Chargers'; if (x < RACK_X) return 'West lane'; if (x > RACK_END) return 'East lane';
+  if (z > .8) return 'Pick station'; if (Math.abs(z + 1.5) < 2.4) return x < -20 ? 'South lane, west end' : x > 38 ? 'South lane, east end' : 'South lane'; if (x < -30) return 'Chargers'; if (x < RACK_X) return 'West lane'; if (x > RACK_END) return 'East lane'; if (PASS && Math.abs(x - PASS.x) < 1.35 && z > ROWS_Z[1] - 1.2) return 'Middle passage';
   return `Aisle ${aisleAt(z)}`;
 }
 const aisleAt = z => { let a = 0; AISLES.forEach((q, i) => { if (Math.abs(q - z) < Math.abs(AISLES[a] - z)) a = i; }); return `${FACES[2 * a + 1]}/${FACES[2 * a + 2]}`; };
 // The same, but close enough to walk to.
-export function place(x, z) { const a = area(x, z); return a === 'East lane' || a === 'West lane' ? `${a}, by aisle ${aisleAt(z)}` : a === 'South lane' ? `South lane, across from dock ${Math.max(1, Math.min(DOCKS.length, Math.round(x / 6) + 1))}` : a; }
+export function place(x, z) { const a = area(x, z); return a === 'East lane' || a === 'West lane' || a === 'Middle passage' ? `${a}, by aisle ${aisleAt(z)}` : a === 'South lane' ? `South lane, across from dock ${Math.max(1, Math.min(DOCKS.length, Math.round(x / 6) + 1))}` : a; }
 
 // From someone's side to the nearest side of a vehicle.
 export function gapTo(x, z, v) {
