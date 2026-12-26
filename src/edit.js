@@ -2,7 +2,7 @@
 import { HALL, RACK_X, RACK_END, POS_W, WEST, EAST, LANE, LINES, DOCKS, LAYOUT, CAP } from './sim.js';
 import { BASE, BAY_GAP, BAY_MIN, BAY_MAX, PASS_FROM, PASS_TO, isBase, same, tidy } from './layout.js';
 import { testLayouts, nearDocks, LSEEDS } from './better.js';
-import { FEED } from './feed.js';
+import { FEED, DAY } from './feed.js';
 import { PLACE } from './start.js';
 const $ = s => document.querySelector(s), NS = 'http://www.w3.org/2000/svg', set = (e, v) => { if (e.textContent !== v) e.textContent = v; }, clone = L => structuredClone(L);
 const n0 = v => Math.round(v).toLocaleString('en'), n1 = v => v.toFixed(1), many = (n, w) => `${n0(n)} ${w}${Math.round(n) === 1 ? '' : 's'}`, FACES = 'ABCDEFGHJKLMNPQR';
@@ -41,7 +41,7 @@ export function makeEditor(A, K) {
   svg.onpointerup = svg.onpointercancel = e => { if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (d.sel.k === 'dock' && d.over !== null && d.over !== d.sel.i && e.type === 'pointerup') { [L.docks[d.sel.i], L.docks[d.over]] = [L.docks[d.over], L.docks[d.sel.i]]; sel.i = d.over; } if (!same(L, d.from)) { past.push(d.from); after(); } else draw(); };
   const nudge = d => { if (sel && !K.busy()) change(() => kinds[sel.k].step(sel, d)); };
   svg.onkeydown = e => { const g = e.target.closest('g'), d = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (!g || (!d && e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); e.stopPropagation(); if (sel?.k !== g.dataset.k || sel.i !== +g.dataset.i) choose(g); if (d) nudge(d); draw(); };
-  $('#lless').onclick = () => nudge(-1); $('#lmore').onclick = () => nudge(1); $('#lundo').onclick = () => { if (past.length) { L = past.pop(); after(); } }; $('#lreset').onclick = () => { change(() => { L = clone(live); }); }; $('#lnear').onclick = () => { const n = Array(10).fill(0); for (const d of FEED.rows.d) n[d]++; change(() => { L.docks = nearDocks(n); }); };
+  $('#lless').onclick = () => nudge(-1); $('#lmore').onclick = () => nudge(1); $('#lundo').onclick = () => { if (past.length) { L = past.pop(); after(); } }; $('#lreset').onclick = () => { change(() => { L = clone(live); }); }; $('#lnear').onclick = () => { const n = Array(10).fill(0); for (const d of DAY.rows.d) n[d]++; change(() => { L.docks = nearDocks(n); }); };
   document.querySelectorAll('#lpass button').forEach(b => { b.onclick = () => change(() => { sel = b.dataset.o ? { k: 'pass', i: 0 } : sel?.k === 'pass' ? null : sel; L.pass = b.dataset.o ? L.pass ?? 12 : null; }); });
   const count = K.stepper($('#lcount'), 'Chargers', Array.from({ length: BAY_MAX - BAY_MIN + 1 }, (_, i) => i + BAY_MIN), String, () => L.bays.n, v => change(() => { L.bays.n = v; }));
 

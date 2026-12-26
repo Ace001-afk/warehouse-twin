@@ -1,10 +1,10 @@
 // Remembers the shift. The simulation is exact: the same steps and the same actions always give the same result. So it is enough to keep a small
 // snapshot every few seconds plus every step and action in between, and any moment can be rebuilt precisely as it happened.
-import { Sim } from './sim.js';
-const EVERY = 5, FINE = 600, ACTIONS = ['setJam', 'setSurge', 'hold', 'dispatch', 'relabel', 'misplace', 'fixPallet', 'charge', 'extend', 'setBelt', 'setSmart', 'service', 'incident', 'send', 'setRisk', 'setCare'];
+import { Sim, DISPLAY } from './sim.js';
+const EVERY = 5, FINE = 600, ACTIONS = ['setJam', 'setSurge', 'hold', 'dispatch', 'relabel', 'misplace', 'fixPallet', 'charge', 'extend', 'setBelt', 'setSmart', 'service', 'incident', 'send', 'setRisk', 'setCare', 'setTimes'];
 
 export function makeHistory(sim) {
-  let log = [], acts = [], keys = [], marks = [], curve = [], live = true, at = 0, doing = false, target = 0, speed = 1, playing = true, nextCurve = 0, endT = 0; const out = { blocked() {}, restored() {}, changed() {}, acted() {} }; let era = 0;
+  let log = [], acts = [], keys = [], marks = [], curve = [], live = true, at = 0, doing = false, target = 0, speed = 1, playing = true, nextCurve = 0, endT = 0; const out = { follow: null, blocked() {}, restored() {}, changed() {}, acted() {} }; let era = 0;
   const own = (k, f) => Object.defineProperty(sim, k, { value: f, enumerable: false, configurable: true, writable: true }), run = (k, a) => { doing = true; try { return Sim.prototype[k].apply(sim, a); } finally { doing = false; } };
 
   function snapshot() { // routes never change once planned, so they are shared; locations are only copied when they changed
@@ -31,7 +31,7 @@ export function makeHistory(sim) {
 
   const goLive = () => { if (live) return; const k = keys[keys.length - 1]; restore(k); replay(Infinity); live = true; playing = true; speed = 1; out.restored(); out.changed(); };
   return Object.defineProperties(out, Object.getOwnPropertyDescriptors({
-    get isLive() { return live; }, get end() { return live ? sim.t : endT; }, get marks() { return marks; }, get curve() { return curve; }, get playing() { return playing; }, get speed() { return speed; }, get size() { return { keys: keys.length, steps: log.length }; },
+    get isLive() { return live; }, get end() { return live ? sim.t : endT; }, get marks() { return marks; }, get curve() { return curve; }, get playing() { return playing; }, get speed() { return speed; }, get pace() { return live && out.follow ? 1 / DISPLAY : 1; }, get size() { return { keys: keys.length, steps: log.length }; },
     get era() { return era; }, since(at, act) { return { steps: Float64Array.from(log.slice(at)), acts: acts.slice(act), at: log.length, act: acts.length }; }, get place() { return [log.length, acts.length]; },
     // Go to a moment. rough: the nearest snapshot before it, for dragging.
     seek(t, rough = false) {
@@ -42,6 +42,8 @@ export function makeHistory(sim) {
     // Leave the recorded shift here and carry on from this moment.
     resume() { if (live) return; era++; replay(target); log.length = at; acts = acts.filter(a => a.at < at); keys = keys.filter(k => k.at <= at); marks = marks.filter(m => m.t <= sim.t); curve = curve.filter(c => c[0] <= sim.t); nextCurve = sim.t; live = true; playing = true; speed = 1; out.restored(); out.changed(); },
     play(on = !playing) { if (live) { if (!on) this.seek(sim.t); return; } playing = on; out.changed(); }, setSpeed(n) { speed = n; out.changed(); },
-    tick(dt) { if (live) return sim.step(dt); if (!playing) return; target += dt * speed; replay(target); if (at >= log.length) goLive(); },
+    tick(dt) {
+      if (live && out.follow) { let lag = out.follow() - sim.t; const stop = performance.now() + 14; while (lag > 1e-4) { sim.step(Math.min(lag, 1 / 30)); lag = out.follow() - sim.t; if (performance.now() > stop) break; } return; } // live data: keep to the real clock, and catch up after a pause
+      if (live) return sim.step(dt); if (!playing) return; target += dt * speed; replay(target); if (at >= log.length) goLive(); },
   }));
 }

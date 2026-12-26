@@ -1,6 +1,6 @@
 // Turns a spreadsheet into a day the warehouse can run. No page here, so the tests can use it. Times in the result are simulated seconds: 10 make a displayed minute.
 export const DOCKN = 10, WAY = 700, MAXROWS = 200000; // WAY: parcels an hour the belts can carry
-const norm = v => String(v ?? '').trim().toLowerCase().replace(/[_\-./]+/g, ' ').replace(/\s+/g, ' ');
+export const norm = v => String(v ?? '').trim().toLowerCase().replace(/[_\-./]+/g, ' ').replace(/\s+/g, ' ');
 
 // ---- files
 export function parseCsv(text) {
@@ -75,7 +75,7 @@ export function build(P, T, name) {
   if (every > 1) notes.push(`The busiest hour has ${n0(busy)} parcels. This building handles about ${WAY}, so one box stands for ${every} parcels. Counts and costs are for the boxes shown.`); if (bad.time) notes.push(`${many(bad.time, 'row')} left out: no clear arrival time.`); if (bad.dest) notes.push(`${many(bad.dest, 'row')} left out: no destination.`); if (bad.day) notes.push(`Only the busiest day is used. ${many(bad.day, 'row')} from other days left out.`);
   if (bad.twin) notes.push(`${many(bad.twin, 'parcel number')} appeared more than once and got an extra digit.`); notes.push(c.due === undefined ? 'No due times, so each parcel gets the demo\'s usual 15 to 31 minutes.' : bad.due ? `${many(bad.due, 'parcel')} without a clear due time get the demo's usual 15 to 31 minutes.` : 'Late means loaded after the due time in your file.'); if (C.length > DOCKN) notes.push(`${C.length} destinations share ${DOCKN} docks: the ${DOCKN - 1} busiest have their own, the rest use "Other cities".`);
   notes.push(trucks ? `${many(runs, 'truck departure')} from your list.${lost ? ` ${many(lost, 'row')} left out: no clear time, another day, or a destination without parcels.` : ''} When a truck fills up early, an extra one comes.` : T ? 'No truck departure could be used, so trucks follow the demo\'s schedule.' : 'No truck times, so trucks follow the demo\'s schedule.');
-  return { feed: { name: name.slice(0, 60), start, end, peak, every, docks, rows, trucks, notes }, notes, hours, cities: C.length };
+  return { feed: { name: name.slice(0, 60), start, end, peak, every, docks, rows, trucks, notes }, notes, hours, cities: C.length, where: Object.fromEntries([...count].map(([k, o]) => [k, o.docks])) };
 }
 
 // A made-up day, to try it and to show how a file should look.

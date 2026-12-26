@@ -12,12 +12,28 @@ An interactive 3D warehouse that runs in the browser, on a computer or a phone. 
 - Smarter storage: fast sellers in far aisles, the swaps that save the most driving, and a test of the result
 - Breakdown forecast: which machine is likely to fail next, and planned service compared with waiting for a failure
 - Carbon: CO₂ per parcel and per shift, from the energy used
+- Layout editor: drag rack rows, chargers and docks, open a passage through the racks, test it against today, then rebuild the twin that way
+- Live data: follow a shared sheet or a warehouse system in real time
 - Your own data: run the warehouse on an Excel or CSV list of parcels and truck departures, in the browser only
 - Cost in money: what the shift costs per hour and per parcel with your own prices, also in the plan comparison, the plan finder and the shift report
 - An autopilot that tests each response in simulated futures, asks first or acts alone, and checks its own results
 - Floor heatmaps, predictions with tested fixes, energy and service, and a shift report as PDF
 
 Run it: `npm install`, `node build.mjs`, `node serve.mjs`, then open http://localhost:5180.
-The simulation is in `src/sim.js`. Replace it with a live data feed to connect a real building.
 
-Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node safetytest.mjs`, `node bettertest.mjs team`, `store` or `up`.
+## Live data
+
+Open "Use your own data" and paste a link. It needs a heading row with an arrival time and a destination. A due time, parcel number, weight, type and a truck list are optional.
+
+- Google Sheet: set sharing to "Anyone with the link" and paste the address of the tab. Anyone with the link can read the sheet, so leave out names and addresses.
+- Warehouse system: run the small bridge in `tools/live-server.mjs`. It needs only Node 18 or newer.
+
+      node tools/live-server.mjs --key CHOOSE-A-KEY --store live-data.json
+      curl -X POST http://127.0.0.1:8790/parcels -H "Authorization: Bearer CHOOSE-A-KEY" -d '{"id":"P1","arrival_time":"2026-12-24 08:15","destination":"Pune"}'
+
+  Then paste `http://127.0.0.1:8790/feed?key=CHOOSE-A-KEY` as the link, on the same computer. With `--file export.csv` it serves a file that your system keeps writing, at `/feed.csv`. To use it from other devices, put it behind an https address.
+
+Parcels and truck times come from the link. Vehicles, belts and workers are still simulated.
+
+
+Tests: `node simtest.mjs 7`, `node parceltest.mjs 7 15`, `node collisiontest.mjs 7 20`, `node incidenttest.mjs 7 14`, `node findertest.mjs 0 near`, `node importtest.mjs`, `node safetytest.mjs`, `node bettertest.mjs team`, `store` or `up`, `node layouttest.mjs jam`, `node livetest.mjs`.

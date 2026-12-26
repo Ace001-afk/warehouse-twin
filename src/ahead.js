@@ -1,6 +1,7 @@
 // Looks ahead. Runs beside the page: keeps an exact copy of the live shift, plays the next 25 displayed minutes several times with different
 // chance (parcels that have not arrived yet are unknown), then plays them again with each possible fix to see whether it really helps.
 import { Sim, CAP, useFeed, setLayout } from './sim.js';
+import { FEED } from './feed.js';
 export const AHEAD = 250, STEP = 1 / 20;
 // Belts, trucks and parcels are simulated in full. Vehicles only matter here through the pallets they bring to the pick belt, so they keep their recent pace.
 function copy(s) {
@@ -65,4 +66,11 @@ export function makeMirror(seed) {
   let sim = new Sim(seed), at = 0, acts = [];
   return { get sim() { return sim; }, take(m) { if (m.state) { sim = Object.assign(Object.create(Sim.prototype), m.state); at = m.at; acts = []; return; } acts.push(...m.acts); const go = () => { while (acts.length && acts[0].at <= at) { const a = acts.shift(); sim[a.k](...a.a); } }; for (const dt of m.steps) { go(); sim.step(dt); at++; } go(); } };
 }
-if (typeof WorkerGlobalScope !== 'undefined') { let M = null; onmessage = e => { const m = e.data; if (m.feed) return useFeed(m.feed); if (m.layout) return setLayout(m.layout); M ??= makeMirror(m.seed); if (m.state || m.steps) M.take(m); if (m.look) { const t = performance.now(), r = look(M.sim, m.look, x => postMessage({ part: x })); postMessage({ result: r, era: m.era, ms: performance.now() - t }); } }; }
+// Live data only knows what has already arrived. For the next minutes, assume that parcels keep coming as they did in the last ones.
+export function guess(F, t) {
+  const R = F.rows, span = Math.min(AHEAD, t), a = R.t.findIndex(v => v > t), at = a < 0 ? R.t.length : a, tail = {}, all = []; for (const k in R) tail[k] = R[k].slice(at); if (span < 50) return () => {}; // too early to say
+  const past = []; for (let i = at - 1; i >= 0 && R.t[i] > t - span; i--) past.push(i); past.reverse(); const known = tail.t.map((v, i) => ({ t: v, i })), rows = known.map(q => Object.fromEntries(Object.keys(R).map(k => [k, tail[k][q.i]]))), booked = rows.filter(r => r.t <= t + AHEAD).length, want = Math.round(past.length * AHEAD / span), add = Math.max(0, want - booked);
+  for (let n = 0; n < add && past.length; n++) { const i = past[Math.floor((n + .5) * past.length / add) % past.length], v = t + (n + .5) / add * AHEAD; all.push({ t: v, d: R.d[i], due: R.due[i] ? v + R.due[i] - R.t[i] : 0, id: 'next-' + n, kg: R.kg[i], type: R.type[i] }); }
+  const put = L => { for (const k in R) { R[k].length = at; for (const q of L) R[k].push(q[k]); } }; put([...rows, ...all].sort((x, y) => x.t - y.t)); return () => put(rows);
+}
+if (typeof WorkerGlobalScope !== 'undefined') { let M = null; onmessage = e => { const m = e.data; if (m.feed) return useFeed(m.feed); if (m.layout) return setLayout(m.layout); if (m.rows) { for (const k in m.rows) { FEED.rows[k].length = m.keep; FEED.rows[k].push(...m.rows[k]); } return; } M ??= makeMirror(m.seed); if (m.state || m.steps) M.take(m); if (m.look) { const t = performance.now(), undo = FEED?.live ? guess(FEED, M.sim.t) : null, r = look(M.sim, m.look, x => postMessage({ part: x })); undo?.(); postMessage({ result: r, era: m.era, ms: performance.now() - t }); } }; }

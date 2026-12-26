@@ -9,6 +9,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Sim, DOCKS, LINES, CAP, BELT_Y, ROWS_Z, RACK_X, RACK_END, HALL, DISPLAY, FORK, STAGE_X, catOf, prodOf, goodsOf, CATS, BAYS, PASS } from './sim.js';
 import { reshape } from './reshape.js';
 import { dayStart } from './feed.js';
+import { live } from './start.js';
+import { clockAt } from './live.js';
 import { ahead } from './traffic.js';
 import { makeLook, SITE } from './look.js';
 import { makePanel } from './panel.js';
@@ -24,8 +26,8 @@ let ratio = Math.min(devicePixelRatio, lite ? 1.5 : 2); renderer.toneMapping = T
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(54, 1, .08, 1200), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const total = 64; let done = 0; const tick = () => { done++; const b = $('#bar i'); if (b) b.style.width = Math.min(100, done / total * 100) + '%'; };
 const look = makeLook(renderer, lite, tick), sim = new Sim(7), past = makeHistory(sim), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-for (let i = 0; i < 2700; i++) sim.step(1 / 30); // open on a working shift, not an empty building
-sim.setRisk(true, true);
+for (let i = live ? Math.round(clockAt(live.S.feed, Date.now()) * 30) : 2700; i > 0; i--) sim.step(1 / 30); // open on a working shift, not an empty building
+if (!live) sim.setRisk(true, true); // no made-up incidents between real parcels
 sim.log.length = Math.min(sim.log.length, 6);
 
 // ---------- sky and surroundings ----------
@@ -274,7 +276,7 @@ function size() { const w = canvas.parentElement.clientWidth, h = canvas.parentE
 function lens() { const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight; const f = frameOf(); camera.aspect = w / h; camera.fov = w / h < 1 ? 70 : 54; if (wide()) camera.setViewOffset(w, h, (f.r - f.l) / 2, (f.b - f.t) / 2, w, h); else if (h > w && (!$('#card').hidden || !$('#answer').hidden || !$('#safe').hidden)) camera.setViewOffset(w, h, 0, h * .17, w, h); else camera.clearViewOffset(); camera.updateProjectionMatrix(); }
 addEventListener('resize', size); let t0 = 0, slow = 0, last = 0, acc = 0, frames = 0, ui = 1, hb = 0; const perf = { fps: 0, tris: 0, calls: 0 };
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); stepFleet(dt, now); stepParcels(dt * past.speed, now); people.step(dt, now); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);
+  const dt = Math.min(.05, (now - last) / 1000 || .016); acc += now - last; last = now; frames++; past.tick(dt); const pace = past.pace; stepFleet(dt, now); stepParcels(dt * past.speed * pace, now); people.step(dt * pace, now); hud.tick(dt); stepCam(dt); pods?.step(past.isLive ? dt * pace : past.playing ? Math.min(.2, dt * past.speed) : 0); if (!tv.on) placeRacks(camera);
   if (acc > 1500) { perf.fps = Math.round(frames / acc * 1000); slow = perf.fps < 32 && now - t0 > 6000 && !document.hidden ? slow + 1 : 0; if (slow > 1 && ratio > .8) { ratio = Math.max(.8, ratio * .8); size(); slow = 0; } acc = frames = 0; }
   const w = where(sel); mark.visible = !!w && !w.far && !(sel.dock !== undefined && w.truck === false); if (mark.visible) { mark.position.copy(w.p); mark.rotation.y = w.ry; mark.scale.set(...w.b); mark.material.opacity = .75 + .25 * Math.sin(now / 260); }
   drawLit(now); hud.place(!sel && !lit.length && !opt.heat && !tv.on && !!cam.orbit && !cam.orbit.of && cam.orbit.d > 48, w && !tv.on ? [w.p.x, w.p.y, w.p.z] : null, now);

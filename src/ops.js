@@ -1,6 +1,7 @@
 // Floor heatmaps, predictions with tested fixes, and energy and maintenance.
 import * as THREE from 'three';
 import { makePilot } from './pilot.js';
+import { FEED } from './feed.js';
 import { setUp } from './start.js';
 import { area, SERIOUS } from './safety.js';
 import { DOCKS, AISLES, GRID, RACK_X, DISPLAY, KWH } from './sim.js';
@@ -44,9 +45,10 @@ export function makeOps(A) {
   document.querySelectorAll('#floor button').forEach(b => { b.onclick = () => heat(b.dataset.o); });
 
   // ---- predictions
-  const worker = new Worker('ahead.js', { type: 'module' }); setUp(worker); worker.onerror = e => { console.error(e.message); failed = true; busy = false; };
+  const worker = new Worker('ahead.js', { type: 'module' }); setUp(worker, true); worker.onerror = e => { console.error(e.message); failed = true; busy = false; };
   worker.onmessage = e => { if (!e.data.result) return; busy = false; if (e.data.era !== past.era) return; P = e.data.result; P.ms = e.data.ms; draw(); };
   function look() { busy = true; asked = sim.t; due = Infinity; const m = { seed: sim.seed, look: A.lite ? 2 : 3, era: past.era }; if (era !== past.era) { era = past.era; m.state = { ...sim }; sent = past.place; m.at = sent[0]; } else { const d = past.since(...sent); Object.assign(m, { steps: d.steps, acts: d.acts }); sent = [d.at, d.act]; } worker.postMessage(m); }
+  if (A.data?.link.on) A.data.link.sender = keep => { const rows = {}; for (const k in FEED.rows) rows[k] = FEED.rows[k].slice(keep); worker.postMessage({ rows, keep }); };
   past.acted = k => { pilot.acted(k); due = Math.min(due, performance.now() + 500); };
   const city = i => DOCKS[i].city, num = v => v < 9.5 && Math.abs(v - Math.round(v)) > .2 ? v.toFixed(1) : n0(v);
   const held = q => sim.ground.filter(v => q.aisle >= 0 && !v.down && !v.act && v.idle > 2 && Math.abs(v.z - AISLES[q.aisle]) < 2.1 && v.x < q.x && v.x > RACK_X - 2).length;

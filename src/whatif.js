@@ -2,20 +2,20 @@
 import { makeFinder } from './best.js';
 import { costOf } from './cost.js';
 import { co2 } from './better.js';
-import { FEED } from './feed.js';
+import { FEED, DAY } from './feed.js';
 import { setUp } from './start.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 export const TODAY = { robots: 11, forklifts: 5, volume: 1, belt: 1, dwell: 1, stop: 0 };
 const pct = v => Math.round(v * 100) + '%', FIELDS = [
   ['robots', 'Robots', [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], String], ['forklifts', 'Forklifts', [3, 4, 5, 6, 7], String], ['volume', 'Inbound volume', [.8, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5], pct],
-  ['belt', 'Belt speed', [.75, 1, 1.25, 1.5], pct], ['dwell', FEED?.trucks ? 'Trucks leave' : 'Truck leaves after', [.7, .85, 1, 1.25, 1.5], v => !FEED?.trucks ? Math.round(28 * v) + ' min' : v === 1 ? 'On plan' : `${Math.abs(Math.round(28 * (v - 1)))} min ${v > 1 ? 'later' : 'earlier'}`], ['stop', 'Belt stop', [0, 5, 10, 20, 30], v => v ? v + ' min' : 'None'] ];
+  ['belt', 'Belt speed', [.75, 1, 1.25, 1.5], pct], ['dwell', DAY?.trucks ? 'Trucks leave' : 'Truck leaves after', [.7, .85, 1, 1.25, 1.5], v => !DAY?.trucks ? Math.round(28 * v) + ' min' : v === 1 ? 'On plan' : `${Math.abs(Math.round(28 * (v - 1)))} min ${v > 1 ? 'later' : 'earlier'}`], ['stop', 'Belt stop', [0, 5, 10, 20, 30], v => v ? v + ' min' : 'None'] ];
 const n0 = v => Math.round(v).toLocaleString('en'), n1 = v => v.toFixed(1), RESULTS = [ // key, name, format, is more better, smallest change that counts
   ['perHour', 'Parcels loaded per hour', n0, 1, 8], ['onTime', 'Loaded on time', v => n1(v * 100) + '%', 1, .005], ['late', 'Late parcels per hour', n0, -1, 2], ['minutes', 'Minutes from door to truck', n1, -1, .3], ['full', 'Inbound parcels turned away per hour', n0, -1, 3],
   ['picks', 'Pallets picked per hour', n0, 1, 2], ['stored', 'Pallets put away per hour', n0, 1, 2], ['kwh', 'Energy used per hour', v => n1(v) + ' kWh', -1, 1], ['waiting', 'Vehicle time spent queuing', v => n1(v * 100) + '%', -1, .02], ['most', 'Most parcels on the belts', n0, 0, 8] ];
 export function makeWhatIf(A) {
   const { hud, money } = A, size = () => Math.max(.01, costOf({ ...R[0] }, money.prices) * .01), ROWS = [['cost', 'Cost per hour', money.show, -1, size], ['each', 'Cost per parcel', money.show, -1, () => size() / Math.max(1, R[0].perHour)], ['co2', 'CO₂ per parcel', v => n0(v) + ' g', -1, () => Math.max(1, R[0].co2 * .02)], ...RESULTS], box = $('#whatif'), P = { A: { ...TODAY }, B: { ...TODAY, robots: 18 } }, cells = {}; let workers = [], R = null, token = 0;
   for (const [k, name, list, show] of FIELDS) { const row = el('div', 'wrow'); row.append(el('span', '', name)); for (const s of ['A', 'B']) { const w = el('div', 'step'), less = el('button', '', '−'), v = el('b'), more = el('button', '', '+'); less.setAttribute('aria-label', `${name}, plan ${s}: less`); more.setAttribute('aria-label', `${name}, plan ${s}: more`); const go = d => { P[s][k] = list[Math.max(0, Math.min(list.length - 1, list.indexOf(P[s][k]) + d))]; paint(); stale(); }; less.onclick = () => go(-1); more.onclick = () => go(1); w.append(less, v, more); row.append(w); cells[s + k] = { v, less, more, list, show, w }; } $('#wset').append(row); }
-  const from = FEED?.peak ?? 0; $('#wsame').textContent = `Both plans face the same trucks and the same inbound parcels, from ${A.clock(from)} to ${A.clock(from + 1200)}${FEED ? ', the busiest two hours of your data' : ''}.`;
+  const from = DAY ? DAY.peak + (DAY.start - FEED.start + 1440) * 10 : 0; $('#wsame').textContent = `Both plans face the same trucks and the same inbound parcels, from ${A.clock(from)} to ${A.clock(from + 1200)}${FEED ? ', the busiest two hours of your data' : ''}.`;
   const paint = () => { for (const s of ['A', 'B']) for (const [k] of FIELDS) { const c = cells[s + k], v = P[s][k]; c.v.textContent = c.show(v); c.less.disabled = v === c.list[0]; c.more.disabled = v === c.list[c.list.length - 1]; c.w.classList.toggle('diff', P.A[k] !== P.B[k]); } };
   const stale = () => { if (R) $('#wres').classList.add('stale'); $('#wrun').textContent = R ? 'Run again' : 'Run both plans'; };
   const stop = () => { workers.forEach(w => w.terminate()); workers = []; };

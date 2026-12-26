@@ -12,7 +12,7 @@ export const DOCKS = [
 ].map((d, i) => ({ ...d, i, x: i * 6 }));
 const CITIES = DOCKS.map(d => ({ code: d.code, city: d.city })), DOOR = BASE.docks.slice(); // DOOR: destination to dock door
 const signs = () => LAYOUT.docks.forEach((c, i) => { DOOR[c] = i; DOCKS[i].code = CITIES[c].code; DOCKS[i].city = FEED ? FEED.docks[c] : CITIES[c].city; });
-export const useFeed = f => { setFeed(f); signs(); }, doorOf = c => DOOR[c];
+export const useFeed = (f, day) => { setFeed(f, day); signs(); }, doorOf = c => DOOR[c];
 
 export const DISPLAY = 6; // displayed seconds per simulated second
 export const FORK = 1.62; // forklift centre to load centre
@@ -152,7 +152,7 @@ export class Sim {
     if (this.team) this.put = () => { go('pick'); return true; }; else if (this.pickQueue > 0 && go('pick')) this.pickQueue--; if (this.spawnIn <= 0) { for (let k = 0; k < 3; k++) if (go(['main', 'in0', 'in2'][this.laneTurn++ % 3])) { this.spawnIn = .8; break; } }
   }
   leaves(i, usual) { // seconds until the truck now at dock i leaves: at the next time on the imported list, if there is one
-    const T = FEED?.trucks?.[LAYOUT.docks[i]], now = this.t + (this.from ?? 0), t = T?.find(t => t > now + 10); return t === undefined ? usual : Math.max(5, t - now + (this.plans.dwell - 1) * 280);
+    const T = (this.times ?? FEED?.trucks)?.[LAYOUT.docks[i]], now = this.t + (this.from ?? 0), t = T?.find(t => t > now + 10); return t === undefined ? usual : Math.max(5, t - now + (this.plans.dwell - 1) * 280);
   }
   place(p) { const q = LINES[p.line].at(p.s); p.x = q.x; p.z = q.z; p.ry = q.ry; }
   where(p) {
@@ -188,6 +188,8 @@ export class Sim {
     else if (!on && this.jam) { this.note(`Scanner cleared after ${Math.max(1, Math.round((this.t - this.jam.t) / 10))} min`, 'good'); this.jam = null; const q = this.incidents.find(q => q.kind === 'belt'); if (q) { this.incidents.splice(this.incidents.indexOf(q), 1); q.end = this.t; q.late = this.lateNow() - q.late0; q.rerouted = 0; this.solved.push(q); } }
   }
   setSurge(on) { if (on !== this.surge) { this.surge = on; this.note(on ? 'Inbound volume raised to peak' : 'Inbound volume back to normal'); } }
+  // Live data: a new list of departures. Trucks at the dock keep to it as well.
+  setTimes(T) { const old = this.times ?? FEED?.trucks; this.times = T; for (const k of this.trucks) { const c = LAYOUT.docks[k.i], next = q => q?.[c]?.find(t => t > this.t); if (k.state !== 'docked' || k.go || next(old) === next(T)) continue; k.cutoff = this.leaves(k.i, k.cutoff); this.note(`${k.id} to ${DOCKS[k.i].city} has a new leaving time`); } }
   hold(i) { const k = this.trucks[i]; k.held = !k.held; this.note(`${k.id} to ${DOCKS[i].city} ${k.held ? 'held at dock' : 'released'}`); }
   dispatch(i) { const k = this.trucks[i]; if (k.state === 'docked') { k.go = true; k.held = false; } }
   extend(i, s) { const k = this.trucks[i]; if (k.state !== 'docked' || k.go) return; k.cutoff += s; this.note(`${k.id} to ${DOCKS[i].city} leaves ${Math.abs(Math.round(s * DISPLAY / 60))} min ${s < 0 ? 'earlier' : 'later'}`); }
